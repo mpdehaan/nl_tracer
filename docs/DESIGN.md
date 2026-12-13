@@ -377,6 +377,12 @@ entry notes the technique that probably backs it.
   steering wheel (needed for people in cars), states such as parked, moving
   (motion is still a pose: wheels turned, slight blur later), lights on,
   dirty, wet.
+- vehicles by era and style ("a 1960s fastback coupe with chrome wheels",
+  "a 1980s pickup truck"), towing ("a pickup towing a camper"), campers and
+  trailers, and parts a person can change by name: "a larger camper", "a
+  camper with more windows", "a stripe down the side". A make or model name
+  can't be in tracer's code or data (hard limit), so one written in a scene
+  is reported, with the nearest generic kind suggested.
 
 **Outdoor spaces** (scene types)
 - yard, garden, park, street, driveway, parking lot, plaza, beach, forest,
@@ -404,7 +410,9 @@ entry notes the technique that probably backs it.
 - small things: books, mugs, plants in pots, rugs, pictures on walls, curtains.
 
 **Creatures and characters**: see §5. Body plans plus species presets:
-humans, robots, chickens, llamas, imaginary creatures.
+humans, robots, chickens, llamas, imaginary creatures, dragons (European:
+four legs and bat-like wings; Chinese: long serpentine body, no wings, whiskers
+and antlers), and whatever else is asked for later.
 
 **Related ideas worth adding**
 - water bodies (ocean waves, ripples, rivers, ponds), terrain (hills,
