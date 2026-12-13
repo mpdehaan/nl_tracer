@@ -36,3 +36,4 @@ examples/*.yml` to see what the examples ask for that isn't built yet.
 | 24_color_temperature.yml | the blackbody demo as a scene file |
 | 25_material_showcase.yml | the showcase demo as a scene file |
 | 26_neon_open_sign.yml | next goal: neon OPEN sign on brick, wet puddle reflection |
+| 27_neon_open_sign_structured.yml | the OPEN sign with exact keys: neon text, bent tube outline, brick wall, puddle reflection |

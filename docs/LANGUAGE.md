@@ -79,11 +79,15 @@ POV-Ray coverage, renamed for readability:
 | `blob` | metaballs with strength | blob | M6 |
 | `sdf` | named SDF ops (smooth union, twist, bend, round) | isosurface | M6 |
 | `mesh` | inline vertices/faces only (no downloaded files) | mesh, mesh2 | M6 |
-| `text` | string, built-in stroke or outline font defined in code | text | M6 |
+| `text` | `text: OPEN`, `height` (cap height), `thickness` (tube diameter); a single-stroke font written in code (A–Z, 0–9, `- . ! '`), drawn as tubes, so `is: red neon` makes a neon sign | text | ✅ stroke font as tubes; outline fonts M6 |
+| `path` | bent tube along points: `path: [[x, y], …]` (or `[x, y, z]`), `closed: true`, `corner_radius` bends each corner into an arc, `thickness` | sphere_sweep | ✅ |
 | `pyramid` | base size, height, `sides: n` | (prism, cone) | ✅ |
 | Platonic solids | `tetrahedron`, `octahedron`, `dodecahedron`, `icosahedron` (fitted to `size`) | shapes.inc | ✅ |
 | `hypercube` / `tesseract` | 4D cube projected to 3D, drawn as edges; `angle_4d` (default 10°) | — | ✅ |
 | `plane` / `ground` | infinite | plane | ✅ ground |
+| `wall` | a box, 4 × 2.5 × 0.2 m unless sized | — | ✅ (simple concept) |
+| `puddle` | a thin oval of rippled water on the ground, 1.5 m unless sized; `size: [w, 0, d]` makes an oval | — | ✅ (irregular edges M4) |
+| `outline` | `around: <object>` fits a rounded rectangle around that object's invisible bounding rectangle, on its front plane, and moves with it; `margin`, `corner_radius`, `thickness`. Hand-written `path:` stays available for custom curves and polygons | — | ✅ |
 
 ### Construction: solid, hollow, edges
 
@@ -342,7 +346,40 @@ shadows), `sun` (from time and place or angles), `moon` (with phase), `sky`
 (physical or gradient), `laser` (collimated), and any object with `emission`.
 Options: `strength` in watts or lumens, falloff, `casts_shadows: false`,
 `visible: false` (POV `looks_like` and `shadowless`), `light_group`. Status:
-emissive objects ✅, the rest M4.
+emissive objects ✅, spotlights and flood lights ✅ (below), the rest M4.
+
+Spotlights and flood lights work today as objects:
+
+```yaml
+  - name: wall light
+    is: a warm flood light        # "spotlight" (35° beam) or "flood light" (100°)
+    at: [-2.2, 3.0, 0.5]
+    aim: [-1.6, 0.6, 0]           # a point, an object's name, or down/up/north/…/camera
+    beam: 110                     # full cone angle in degrees; edges fade softly
+    brightness: 2.5
+    temperature: 3200 K
+```
+
+The lamp itself is a point; a small dark housing is drawn behind it.
+
+---
+
+### Standing water ✅
+
+```yaml
+ground:
+  color: "#4a5872"
+  flooded:                      # or just `flooded: 1 ft`
+    depth: 1 ft
+    is: rippled water           # calm/still/glassy, rippled, choppy/wavy; murky/muddy
+```
+
+The water is a real layer: it reflects (more strongly at low angles), lets
+you see the ground beneath, absorbs red light with depth (measured values for
+pure water), and its surface carries small waves that break up reflections.
+Lamps light the ground under the water directly; the bending of their light at
+the surface and the bright patterns it would focus are left out for now. A
+`puddle` is the same water as a thin oval on the ground.
 
 ---
 
@@ -431,11 +468,14 @@ objects:
 
 ✅ `width`, `height`, `quality` (draft, preview, final), `samples`, `bounces`,
 `seed`, `exposure`, `clamp` (caps indirect light per sample to remove
-fireflies; 0 = off; trades a little energy for less noise). `style` is read
+fireflies; 0 = off; trades a little energy for less noise), `denoise` (on by
+default: an edge-preserving filter with fixed formulas, no neural network;
+`denoise: false` or `--no-denoise` turns it off). The default image is
+1600×900. `style` is read
 (realistic, stylized, painterly, impressionist, pointillist, lithograph,
 sketch, voxel) but only realistic is built. To add: `variation`,
-`transport` (auto, path, bidirectional, photon), `caustics: true`, `denoise`
-(non-neural, simple filtering), `region` (render a crop).
+`transport` (auto, path, bidirectional, photon), `caustics: true`, `region`
+(render a crop).
 
 ---
 

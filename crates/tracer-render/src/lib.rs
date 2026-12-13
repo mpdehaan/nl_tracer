@@ -5,9 +5,11 @@
 //! carries a single wavelength, so wavelength-dependent effects such as
 //! dispersion come out of the transport directly.
 
+pub mod bump;
 pub mod bvh;
 pub mod camera;
 pub mod demo;
+pub mod denoise;
 pub mod geometry;
 pub mod light;
 pub mod material;

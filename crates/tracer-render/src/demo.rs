@@ -50,6 +50,9 @@ pub fn showcase() -> Scene {
     let flint = s.material(Material::Dielectric {
         ior: Ior::FLINT,
         tint: Spectrum::Constant(1.0),
+        absorption: None,
+        ripple: 0.0,
+        liquid: false,
     });
     let gold = s.material(Material::Metal {
         albedo: Spectrum::Rgb(1.0, 0.78, 0.34),

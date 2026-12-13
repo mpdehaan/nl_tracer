@@ -52,6 +52,19 @@ pub enum Form {
     },
     /// Objects that move, turn and scale together, each with its own material.
     Group(Vec<Entity>),
+    /// Bent tubes (neon lettering, outlines): polylines in the object's own
+    /// frame, in meters, swept by a circle of `radius`.
+    Tubes {
+        label: String,
+        strokes: Vec<Vec<Vec3>>,
+        radius: f64,
+    },
+    /// A spotlight or flood light: a small housing and a beam `beam` degrees
+    /// wide, aimed at `aim` (straight down when `None`).
+    Spot {
+        beam: f64,
+        aim: Option<Target>,
+    },
 }
 
 impl Form {
@@ -80,6 +93,8 @@ impl Form {
                 format!("{op:?} of {} shapes", parts.len()).to_lowercase()
             }
             Form::Group(c) => format!("group of {}", c.len()),
+            Form::Tubes { label, .. } => label.clone(),
+            Form::Spot { beam, .. } => format!("light with a {beam:.0}° beam"),
         }
     }
 
@@ -201,7 +216,11 @@ impl Entity {
                 half(Vec3::new(r, s.y / 2.0, r))
             }
             Form::Torus { tube } => half(Vec3::new(s.x / 2.0, tube / 2.0, s.x / 2.0)),
-            Form::Disc => half(Vec3::new(s.x / 2.0, 0.0, s.x / 2.0)),
+            Form::Disc => half(Vec3::new(
+                s.x / 2.0,
+                0.0,
+                if s.z > 0.0 { s.z } else { s.x } / 2.0,
+            )),
             Form::Combine {
                 op: CombineOp::Difference,
                 parts,
@@ -209,6 +228,19 @@ impl Entity {
             } => parts
                 .first()
                 .map_or((Vec3::ZERO, Vec3::ZERO), Entity::placed_bounds),
+            Form::Tubes {
+                strokes, radius, ..
+            } => {
+                let (lo, hi) = strokes.iter().flatten().fold(
+                    (Vec3::splat(f64::INFINITY), Vec3::splat(f64::NEG_INFINITY)),
+                    |(lo, hi), &p| (lo.min(p), hi.max(p)),
+                );
+                if lo.x > hi.x {
+                    (Vec3::ZERO, Vec3::ZERO)
+                } else {
+                    (lo - Vec3::splat(*radius), hi + Vec3::splat(*radius))
+                }
+            }
             Form::Combine {
                 parts: children, ..
             }
@@ -253,6 +285,8 @@ impl Entity {
 pub struct Ground {
     pub height: f64,
     pub appearance: Appearance,
+    /// Standing water over the whole ground: its depth in meters and look.
+    pub flooded: Option<(f64, Appearance)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -313,18 +347,21 @@ pub struct Output {
     pub exposure: f64,
     /// Firefly clamp for indirect light; 0 = off.
     pub clamp: f64,
+    /// Edge-preserving noise filter after rendering.
+    pub denoise: bool,
 }
 
 impl Default for Output {
     fn default() -> Self {
         Self {
-            width: 960,
-            height: 540,
+            width: 1600,
+            height: 900,
             samples: 128,
             max_depth: 24,
             seed: 1,
             exposure: 0.0,
             clamp: 0.0,
+            denoise: true,
         }
     }
 }

@@ -25,6 +25,7 @@ OPTIONS (override the file's render: section):
     --seed <n>          same seed, same image
     --exposure <stops>
     --clamp <value>     cap indirect light per sample to cut fireflies (0 = off)
+    --no-denoise        skip the edge-preserving noise filter (on by default)
     --quiet             don't print the report
 ";
 
@@ -132,6 +133,7 @@ struct Overrides {
     seed: Option<u64>,
     exposure: Option<f64>,
     clamp: Option<f64>,
+    denoise: Option<bool>,
 }
 
 fn render_cmd(args: &[String]) -> Result<(), String> {
@@ -145,6 +147,10 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
     while let Some(arg) = it.next() {
         if arg == "--quiet" {
             quiet = true;
+            continue;
+        }
+        if arg == "--no-denoise" || arg == "--denoise" {
+            o.denoise = Some(arg == "--denoise");
             continue;
         }
         if !arg.starts_with("--") {
@@ -202,6 +208,7 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
     settings.max_depth = o.depth.unwrap_or(settings.max_depth);
     settings.seed = o.seed.unwrap_or(settings.seed);
     settings.clamp = o.clamp.unwrap_or(settings.clamp);
+    settings.denoise = o.denoise.unwrap_or(settings.denoise);
     exposure = o.exposure.unwrap_or(exposure);
 
     let out = out.unwrap_or_else(|| PathBuf::from(format!("out/{name}.png")));

@@ -45,6 +45,19 @@ pub fn compile(w: &World, r: &mut Report) -> Compiled {
             },
             m,
         );
+        if let Some((depth, look)) = &g.flooded {
+            // A wide slab of water whose bottom sits just under the ground, so
+            // the ground is its floor.
+            let water = scene.material(look.to_material());
+            let reach = 400.0;
+            scene.add(
+                Shape::Cuboid {
+                    min: Vec3::new(-reach, g.height - 0.05, -reach),
+                    max: Vec3::new(reach, g.height + depth, reach),
+                },
+                water,
+            );
+        }
     }
     let mut b = Builder {
         scene: &mut scene,
@@ -64,6 +77,7 @@ pub fn compile(w: &World, r: &mut Report) -> Compiled {
         max_depth: o.max_depth,
         seed: o.seed,
         clamp: o.clamp,
+        denoise: o.denoise,
     };
     Compiled {
         scene,
@@ -135,7 +149,10 @@ fn form_sdf(e: &Entity, r: &mut Report, at: &str) -> Option<Sdf> {
                 },
             }
         }
-        Form::Disc | Form::Hypercube { .. } | Form::Group(_) => {
+        Form::Tubes {
+            strokes, radius, ..
+        } => Sdf::Union(tube_segments(strokes, *radius)),
+        Form::Disc | Form::Hypercube { .. } | Form::Group(_) | Form::Spot { .. } => {
             r.push(
                 Kind::Warning,
                 at,
@@ -148,6 +165,20 @@ fn form_sdf(e: &Entity, r: &mut Report, at: &str) -> Option<Sdf> {
         }
     };
     Some(sdf)
+}
+
+/// One capsule per straight piece of each stroke.
+fn tube_segments(strokes: &[Vec<Vec3>], radius: f64) -> Vec<Sdf> {
+    strokes
+        .iter()
+        .flat_map(|s| s.windows(2))
+        .filter(|w| (w[1] - w[0]).length() > 1e-9)
+        .map(|w| Sdf::Segment {
+            a: w[0],
+            b: w[1],
+            radius,
+        })
+        .collect()
 }
 
 fn planes_sdf(solid: Solid, size: Vec3) -> Sdf {
@@ -199,7 +230,11 @@ impl Builder<'_> {
         let mut look = inherited.clone();
         look.merge(&e.appearance);
         let yaw = self.facing_yaw(e, parent, at);
-        let linear = e.orientation.matrix(yaw) * Mat3::scale(e.scale);
+        let mut linear = e.orientation.matrix(yaw) * Mat3::scale(e.scale);
+        if e.form == Form::Disc && e.size.z > 0.0 && e.size.x > 0.0 {
+            // Discs are drawn round; a different depth stretches them into ovals.
+            linear = linear * Mat3::scale(Vec3::new(1.0, 1.0, e.size.z / e.size.x));
+        }
         let Some(local) = Transform::new(linear, e.center) else {
             self.report
                 .push(Kind::Error, at, "a scale of zero flattens it away");
@@ -210,6 +245,66 @@ impl Builder<'_> {
         if let Form::Group(children) = &e.form {
             for c in children {
                 self.add(c, &world, &look, &format!("{at} › {}", c.name));
+            }
+            return;
+        }
+
+        if let Form::Spot { beam, aim } = &e.form {
+            let position = world.point_to_world(Vec3::ZERO);
+            let direction = match aim {
+                None => world.linear * Vec3::new(0.0, -1.0, 0.0),
+                Some(Target::Direction(d)) => *d,
+                Some(Target::Point(p)) => *p - position,
+                Some(Target::Camera) => self.camera - position,
+                Some(Target::Entity(name)) => match self.world.entity(name) {
+                    Some(t) => t.center - position,
+                    None => {
+                        self.report.push(
+                            Kind::Unknown,
+                            format!("{at}.aim"),
+                            format!("no object named '{name}'; aimed straight down"),
+                        );
+                        Vec3::new(0.0, -1.0, 0.0)
+                    }
+                },
+            };
+            let direction = if direction.length() < 1e-9 {
+                self.report.push(
+                    Kind::Warning,
+                    format!("{at}.aim"),
+                    "aimed at itself; aimed straight down",
+                );
+                Vec3::new(0.0, -1.0, 0.0)
+            } else {
+                direction.normalized()
+            };
+            let m = self.material(&look);
+            self.scene
+                .add_spot(position, direction, beam / 2.0, beam / 2.0 * 0.6, m);
+            // A dark housing just behind the lamp, so the fixture is visible.
+            let housing = self.scene.material(tracer_render::Material::Diffuse {
+                albedo: Spectrum::Constant(0.05).into(),
+            });
+            let back = position - direction * 0.1;
+            let half = Vec3::splat(0.07);
+            self.scene.add(
+                Shape::Cuboid {
+                    min: back - half,
+                    max: back + half,
+                },
+                housing,
+            );
+            return;
+        }
+
+        if let Form::Tubes {
+            strokes, radius, ..
+        } = &e.form
+        {
+            // Separate capsules, so each glowing piece can be sampled as a light.
+            let m = self.material(&look);
+            for rod in tube_segments(strokes, *radius) {
+                self.scene.add_transformed(Shape::sdf(rod), m, Some(world));
             }
             return;
         }

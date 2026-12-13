@@ -359,8 +359,15 @@ entry notes the technique that probably backs it.
 - cars, trucks and bikes: procedural vehicle generator (body shape class,
   car paint with metallic flakes, glass, chrome, tires, headlights and
   taillights as lights).
-- **Text on signs** needs a font. To keep "no downloaded assets", the plan is
-  a small stroke or outline font defined in code.
+- **Text on signs** needs a font. Decided (questions 32–34): tracer reads real
+  free fonts (GPLv3-compatible or OFL licenses, recorded in CREDITS.md). A
+  small set is bundled in the repo so scenes render the same everywhere;
+  installed fonts and font files a scene names also work. Neon tubes use
+  single-line (plotter/engraving) fonts such as Hershey or Relief SingleLine,
+  whose strokes are already centerlines; printed and extruded 3D text use
+  ordinary outline fonts. The built-in stroke font stays as a fallback.
+- **Cursive neon** (script lettering) comes with font reading: a single-line
+  script font gives it directly.
 
 - driveways (concrete, gravel, pavers; oil stains, cracks with weeds),
   garages, fences (picket, chain link, split rail, wrought iron, privacy
@@ -458,6 +465,12 @@ then Seurat (pointillism: the image built from dots of pure color that mix in
 the eye, a natural fit for a spectral renderer). Others can follow. Research first, per the §5a rule. No neural style
 transfer: strokes and palettes are code.
 
+**Strokes snapped to surfaces.** Neon outlines are fitted around an
+object's invisible bounding rectangle rather than drawn point by point. The
+same idea, curves laid onto a surface and following its shape, could
+eventually drive painted brushstrokes: strokes snapped to the surfaces they
+describe, oriented along their curvature or lighting.
+
 **Voxel style.** A non-painterly rendering style: the scene rebuilt from
 cubes on a grid at a chosen resolution ("voxel style, 5 cm blocks"), each
 block taking its color and material from the surface or volume it replaces,
@@ -513,6 +526,8 @@ Physically based light transport, upgraded as scenes demand it:
 |---|---|---|
 | Spectral path tracing, BVH, diffuse/metal/glass/plastic, dispersion, blackbody | everything | M0 ✅ |
 | Next-event estimation with MIS (spheres, boxes, discs, triangles, neon tubes, sky), GGX microfacets, hero-wavelength sampling, low-discrepancy pixel samples, split clear-coat reflections | everything | M1.6 ✅ |
+| Spotlights and flood lights; light choice weighted by distance; edge-preserving denoiser (fixed formulas); smooth edges on bright lights; bump relief (water ripples, brick); absorbing liquids; lamplight under water | the neon scene | M1.8 ✅ |
+| Displacement (relief that casts its own shadows), caustics under water | close-ups of brick, pools | M4 |
 | Physical sun and sky model, sun as a sampled light | outdoors | M4 |
 | Transforms, instancing, triangle meshes | composite objects | M4–M6 |
 | Signed distance fields (ray marching) | creatures, organic forms, terrain | M6 |
@@ -531,6 +546,8 @@ Physically based light transport, upgraded as scenes demand it:
 | M1 | Structured YAML → render scene (`tracer-scene`), report, `tracer explain` | middle representation ✅ |
 | M1.5 | Structured vocabulary: yaw/pitch/roll and transforms, more primitives, CSG, material keys, `define:` for materials and grouped objects; closest-match words; `tracer wishlist` | people can skip the language entirely ✅ |
 | M1.6 | Image quality: next-event estimation with multiple importance sampling, emissive-shape and sky sampling, GGX microfacets, hero-wavelength spectral sampling, low-discrepancy pixel samples, optional firefly clamp; the fast low-resolution draft mode stays for tests | renders are clean, not grainy ✅ |
+| M1.7 | Neon OPEN sign goal: stroke font as tubes, bent tube paths, brick texture, wall and puddle words, normalized gas spectra (`examples/27_neon_open_sign_structured.yml`) | glowing text lights a scene and reflects in water ✅ |
+| M1.8 | Flood lights and spotlights; light choice weighted by distance; outlines fitted around objects; flooded ground with rippled, absorbing water; rough brick with recessed mortar; denoiser; smooth neon edges | the neon scene reads: wall, water, reflection ✅ |
 | M2 | Coordinates, grids, units, relative placement in prose | parser, constraints |
 | M3 | Lexicon, report, placeholders, golden tests | the growth loop |
 | M4 | Materials, environment, sky and sun, interiors basics | adjectives change appearance |

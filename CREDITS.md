@@ -45,6 +45,16 @@ unicode-ident: (MIT OR Apache-2.0) AND Unicode-3.0.
 | `render.rs` | Hero wavelength spectral sampling | Wilkie, Nawaz, Droske, Weidlich, Hanika, "Hero Wavelength Spectral Sampling", EGSR 2014 |
 | `render.rs` | R2 low-discrepancy sequence | Martin Roberts, "The Unreasonable Effectiveness of Quasirandom Sequences" (blog, 2018) |
 | `render.rs` | Russian roulette path termination | Arvo & Kirk, "Particle Transport and Image Synthesis", SIGGRAPH 1990 |
+| `bump.rs` | Bump mapping: shading normals tilted by the gradient of a height field, geometry unchanged | Blinn, "Simulation of Wrinkled Surfaces", SIGGRAPH 1978 |
+| `bump.rs` | Value noise and fractal sums of it (fBm) | standard (lattice value noise; fBm as in Musgrave et al., *Texturing & Modeling*) |
+| `bump.rs` | Water ripples as a sum of sine waves; brick relief (concave mortar, rounded edges, leaning bricks) | original, from the geometry of the things described |
+| `denoise.rs` | Edge-avoiding à-trous wavelet filter guided by normal, depth and surface color, with color demodulation | Dammertz, Sewtz, Hanika & Lensch, "Edge-Avoiding À-Trous Wavelet Transform for Fast Global Illumination Filtering", HPG 2010; demodulation by albedo as in later work (e.g. Schied et al., SVGF, HPG 2017) |
+| `render.rs` | Averaging pixel samples weighted by 1 / (1 + brightness), so bright lights get smooth edges | Karis, "High Quality Temporal Supersampling" (SIGGRAPH 2014 course), the same weighting used for anti-aliasing HDR images |
+| `render.rs` | Shadow rays that pass through liquid surfaces (Fresnel loss and absorption, bending ignored) | a common production approximation for light under water; standard |
+| `render.rs` | Absorption inside a medium (Beer–Lambert law) | standard physics |
+| `spectrum.rs` | Absorption spectrum of pure water | Pope & Fry, "Absorption spectrum (380–700 nm) of pure water. II", Applied Optics 1997; Smith & Baker, Applied Optics 1981 (above 700 nm). Values from prior knowledge, rounded; to be checked against the papers |
+| `light.rs` | Choosing lights by power over squared distance from the shaded point | a simplified form of the many-light importance used in light hierarchies (e.g. Conty Estevez & Kulla, "Importance Sampling of Many Lights with Adaptive Tree Splitting", HPG 2018); standard |
+| `light.rs` | Spotlight with smoothstep falloff between inner and outer cone | standard (as in most renderers and the glTF lights extension) |
 | `light.rs` | Uniform cone sampling of spherical lights; area sampling of shapes | Shirley, Wang, Zimmerman, "Monte Carlo Techniques for Direct Lighting Calculations", ACM TOG 1996 |
 | `material.rs` | GGX / Trowbridge-Reitz microfacet distribution, Smith masking | Walter, Marschner, Li, Torrance, "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007; Trowbridge & Reitz 1975 |
 | `material.rs` | Separable Smith shadowing-masking | Heitz, "Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs", JCGT 2014 |
@@ -67,6 +77,10 @@ unicode-ident: (MIT OR Apache-2.0) AND Unicode-3.0.
 | `sdf.rs` | Sphere tracing of signed distance fields | Hart, "Sphere Tracing", The Visual Computer 1996 |
 | `sdf.rs` | Distance functions: box, rounded box, cylinder, capped cone, torus, capsule; smooth minimum; tetrahedral normal estimate | Inigo Quilez, articles "distance functions", "smooth minimum", "normals for an SDF" (iquilezles.org; article code MIT-licensed). Formulas re-derived and written in Rust |
 | `solids.rs` | Platonic solid coordinates (golden ratio), tesseract perspective projection | standard geometry |
+| `font.rs` | Single-stroke letterforms | original to this project (drawn as polylines and arcs) |
+| `font.rs` | Bending path corners into tangent arcs (fillets) | standard geometry |
+| `material.rs` | Running-bond brick pattern | standard masonry layout; the idea of a 3D brick pattern is familiar from POV-Ray's `brick` pattern (no POV-Ray code read) |
+| `material.rs` | Integer hash for per-brick variation | SplitMix64 finalizer (Steele, Lea, Flood, "Fast Splittable Pseudorandom Number Generators", OOPSLA 2014) |
 | `phrase.rs` | Damerau-Levenshtein (optimal string alignment) edit distance | standard (Damerau 1964; Levenshtein 1966) |
 
 ## 3. Code reviewed (read, not used)

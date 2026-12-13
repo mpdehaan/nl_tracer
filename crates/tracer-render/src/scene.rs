@@ -74,6 +74,9 @@ pub struct Scene {
     unbounded: Vec<Primitive>,
     bvh: Option<Bvh>,
     pub lights: LightSet,
+    /// Point lights with no surface (spotlights): (position, direction,
+    /// outer and inner beam angles in degrees, material).
+    spots: Vec<(Vec3, Vec3, f64, f64, MaterialId)>,
 }
 
 impl Scene {
@@ -86,6 +89,7 @@ impl Scene {
             unbounded: Vec::new(),
             bvh: None,
             lights: LightSet::default(),
+            spots: Vec::new(),
         }
     }
 
@@ -121,6 +125,25 @@ impl Scene {
         } else {
             self.unbounded.push(p);
         }
+    }
+
+    /// Adds a spotlight at `position` shining along `direction`, bright within
+    /// `inner_deg` of its axis and fading out by `outer_deg`. `material` must be
+    /// emissive; its emission is the beam's intensity.
+    pub fn add_spot(
+        &mut self,
+        position: Vec3,
+        direction: Vec3,
+        outer_deg: f64,
+        inner_deg: f64,
+        material: MaterialId,
+    ) {
+        assert!(
+            material < self.materials.len(),
+            "unknown material id {material}"
+        );
+        self.spots
+            .push((position, direction, outer_deg, inner_deg, material));
     }
 
     /// Adds a closed triangle mesh; the winding of each triangle is fixed so its
@@ -202,6 +225,9 @@ impl Scene {
                 p.light = Some(lights.len() as u32);
                 lights.push(light);
             }
+        }
+        for &(position, direction, outer, inner, material) in &self.spots {
+            lights.push(Light::spot(position, direction, outer, inner, material));
         }
         self.lights = LightSet::new(lights, &self.materials, !self.sky.is_black());
         self.bvh = Some(Bvh::build(&self.bounded));

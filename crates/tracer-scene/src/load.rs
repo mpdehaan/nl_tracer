@@ -3,6 +3,7 @@
 
 use crate::appearance::{self, Appearance, Surface};
 use crate::color;
+use crate::font;
 use crate::node::{self, Node};
 use crate::phrase::{self, BuildWord, Definitions, Phrase, ShapeWord};
 use crate::report::{Kind, Report};
@@ -71,6 +72,13 @@ const OBJECT_KEYS: &[&str] = &[
     "parts",
     "angle_4d",
     "transform",
+    "text",
+    "path",
+    "closed",
+    "around",
+    "margin",
+    "aim",
+    "beam",
 ];
 
 const MATERIAL_KEYS: &[&str] = &[
@@ -200,6 +208,7 @@ pub fn load(src: &str) -> Result<(World, Report), String> {
         w.ground = Some(Ground {
             height: 0.0,
             appearance: Appearance::default(),
+            flooded: None,
         });
         r.push(
             Kind::Invented,
@@ -436,6 +445,8 @@ struct Pending {
     entity: Entity,
     /// `Some((x, None, z))`: rest on the floor. `None`: no position given.
     at: Option<(f64, Option<f64>, f64)>,
+    /// An outline to fit around a sibling: (its name, margin, corner radius).
+    around: Option<(String, Option<f64>, Option<f64>)>,
 }
 
 fn read_objects(
@@ -543,6 +554,50 @@ fn read_rotation(v: &Node, euler: &mut (f64, f64, f64)) -> Result<Option<Orienta
     }
 }
 
+/// Where a light points: an object, a point, or a direction word.
+fn read_aim(v: &Node) -> Result<Target, String> {
+    if let Some(raw) = v.as_str() {
+        let t = raw.trim().to_lowercase();
+        let t = t.strip_prefix("the ").unwrap_or(&t);
+        let dir = |x: f64, y: f64, z: f64| Ok(Target::Direction(Vec3::new(x, y, z)));
+        return match t {
+            "down" | "straight down" | "downward" | "ground" | "floor" => dir(0.0, -1.0, 0.0),
+            "up" | "straight up" | "upward" => dir(0.0, 1.0, 0.0),
+            "north" => dir(0.0, 0.0, -1.0),
+            "south" => dir(0.0, 0.0, 1.0),
+            "east" => dir(1.0, 0.0, 0.0),
+            "west" => dir(-1.0, 0.0, 0.0),
+            "camera" => Ok(Target::Camera),
+            _ => Ok(Target::Entity(raw.trim().to_string())),
+        };
+    }
+    units::parse_point3(v).map(Target::Point)
+}
+
+/// `[[x, y], …]` on the object's own xy plane, or `[[x, y, z], …]`.
+fn read_path(v: &Node) -> Result<Vec<Vec3>, String> {
+    let Node::List(items) = v else {
+        return Err("a path is a list of points, like [[0, 0], [1, 0], [1, 1]]".into());
+    };
+    let pts: Vec<Vec3> = items
+        .iter()
+        .map(|item| match item {
+            Node::List(c) if c.len() == 2 || c.len() == 3 => {
+                let n: Vec<f64> = c
+                    .iter()
+                    .map(units::parse_length)
+                    .collect::<Result<_, _>>()?;
+                Ok(Vec3::new(n[0], n[1], n.get(2).copied().unwrap_or(0.0)))
+            }
+            _ => Err("each point is [x, y] or [x, y, z]".to_string()),
+        })
+        .collect::<Result<_, _>>()?;
+    if pts.len() < 2 {
+        return Err("a path needs at least two points".into());
+    }
+    Ok(pts)
+}
+
 fn read_facing(v: &Node) -> Result<Target, String> {
     match v {
         Node::Str(s) => {
@@ -638,7 +693,36 @@ fn read_object(
         );
         return None;
     };
-    let fields = expand_template(fields, defs, path, r, depth);
+    let mut fields = expand_template(fields, defs, path, r, depth);
+    // With no description, a name that is itself a known word describes the
+    // object ("name: puddle").
+    let described = fields.iter().any(|(k, _)| {
+        matches!(
+            k.as_str(),
+            "is" | "shape"
+                | "looks"
+                | "text"
+                | "path"
+                | "group"
+                | "parts"
+                | "union"
+                | "merge"
+                | "difference"
+                | "intersection"
+                | "blend"
+        )
+    });
+    if !described
+        && let Some(name) = fields
+            .iter()
+            .find(|(k, _)| k == "name")
+            .and_then(|(_, v)| v.as_str())
+    {
+        let p = phrase::read_with(name, defs);
+        if p.shape.is_some() || p.template.is_some() {
+            fields.push(("is".into(), Node::Str(name.to_string())));
+        }
+    }
     let at_key = |k: &str| format!("{path}.{k}");
 
     let mut name = None;
@@ -662,6 +746,13 @@ fn read_object(
     let mut combine: Option<(CombineOp, Vec<Entity>)> = None;
     let mut group: Option<Vec<Entity>> = None;
     let mut blend = 0.1;
+    let mut text: Option<String> = None;
+    let mut path_points: Option<Vec<Vec3>> = None;
+    let mut closed = false;
+    let mut around: Option<String> = None;
+    let mut margin: Option<f64> = None;
+    let mut aim: Option<Target> = None;
+    let mut beam: Option<f64> = None;
 
     for (key, value) in &fields {
         let here = at_key(key);
@@ -785,6 +876,35 @@ fn read_object(
                 Ok(())
             }
             "angle_4d" => units::parse_degrees(value).map(|a| angle4d = Some(a)),
+            "text" => match value {
+                Node::Str(t) => {
+                    text = Some(t.clone());
+                    Ok(())
+                }
+                Node::Num(n) => {
+                    text = Some(n.to_string());
+                    Ok(())
+                }
+                other => Err(format!(
+                    "expected the words to write, found {}",
+                    other.kind()
+                )),
+            },
+            "path" => read_path(value).map(|pts| path_points = Some(pts)),
+            "around" => value
+                .as_str()
+                .map(|t| around = Some(t.trim().to_string()))
+                .ok_or_else(|| "expected the name of the object to go around".into()),
+            "margin" => units::parse_length(value).map(|m| margin = Some(m)),
+            "aim" => read_aim(value).map(|t| aim = Some(t)),
+            "beam" => units::parse_degrees(value).map(|b| beam = Some(b.clamp(1.0, 179.0))),
+            "closed" => match value {
+                Node::Bool(b) => {
+                    closed = *b;
+                    Ok(())
+                }
+                _ => Err("expected true or false".into()),
+            },
             "transform" => {
                 r.push(
                     Kind::NotYet,
@@ -823,6 +943,75 @@ fn read_object(
         }
         (Some((op, parts)), None) => Form::Combine { op, parts, blend },
         (None, Some(children)) => Form::Group(children),
+        (None, None) if around.is_some() => {
+            let glows =
+                look.surface == Some(Surface::Light) || look.glow.is_some() || look.gas.is_some();
+            let tube = thickness.unwrap_or(if glows { 0.012 } else { 0.02 });
+            let label = format!(
+                "outline around \"{}\"",
+                around.as_deref().unwrap_or_default()
+            );
+            Form::Tubes {
+                label,
+                strokes: Vec::new(),
+                radius: tube / 2.0,
+            }
+        }
+        (None, None) if text.is_some() || path_points.is_some() => {
+            let glows =
+                look.surface == Some(Surface::Light) || look.glow.is_some() || look.gas.is_some();
+            let default_tube = if glows { 0.012 } else { 0.02 };
+            let (label, strokes, tube) = if let Some(t) = &text {
+                if path_points.is_some() {
+                    r.push(
+                        Kind::Warning,
+                        path,
+                        "both `text` and `path` given; drawing the text",
+                    );
+                }
+                let height = size.map(|s| s.y).unwrap_or_else(|| {
+                    r.push(Kind::Invented, at_key("height"), "letters 0.30 m tall");
+                    0.3
+                });
+                let tube = thickness.unwrap_or_else(|| {
+                    let t = if glows {
+                        (height * 0.05).clamp(0.008, 0.03)
+                    } else {
+                        height * 0.08
+                    };
+                    r.push(
+                        Kind::Invented,
+                        at_key("thickness"),
+                        format!("tubes {:.0} mm thick", t * 1000.0),
+                    );
+                    t
+                });
+                let (strokes, missing) = font::layout(t, height, tube);
+                for c in missing {
+                    r.push(
+                        Kind::Unknown,
+                        at_key("text"),
+                        format!("the built-in font has no letter '{c}'; left out"),
+                    );
+                }
+                (format!("text \"{t}\""), strokes, tube)
+            } else {
+                let pts = path_points.clone().unwrap_or_default();
+                let tube = thickness.unwrap_or(default_tube);
+                let bent = font::bend_corners(&pts, closed, corner.unwrap_or(0.0));
+                let label = if closed {
+                    "closed tube path"
+                } else {
+                    "tube path"
+                };
+                (label.to_string(), vec![bent], tube)
+            };
+            Form::Tubes {
+                label,
+                strokes,
+                radius: tube / 2.0,
+            }
+        }
         (None, None) => match shape {
             Some(ShapeWord::Sphere) => Form::Sphere,
             Some(ShapeWord::Box | ShapeWord::Cube) if rounded => Form::RoundedBox {
@@ -851,6 +1040,46 @@ fn read_object(
             Some(ShapeWord::Hypercube) => Form::Hypercube {
                 angle: angle4d.unwrap_or(10.0),
             },
+            Some(ShapeWord::Wall) => Form::Box,
+            Some(word @ (ShapeWord::Spotlight | ShapeWord::Floodlight)) => {
+                look.surface = Some(Surface::Light);
+                if look.glow.is_none() {
+                    look.glow = Some(4.0);
+                    r.push(Kind::Invented, at_key("brightness"), "4");
+                }
+                let default_beam = if word == ShapeWord::Floodlight {
+                    100.0
+                } else {
+                    35.0
+                };
+                if aim.is_none() {
+                    r.push(Kind::Invented, at_key("aim"), "straight down");
+                }
+                Form::Spot {
+                    beam: beam.unwrap_or(default_beam),
+                    aim: aim.clone(),
+                }
+            }
+            Some(ShapeWord::Outline) => {
+                r.push(
+                    Kind::Warning,
+                    path,
+                    "an outline needs `around:` naming the object it goes around; skipped",
+                );
+                return None;
+            }
+            Some(ShapeWord::Puddle) => {
+                // A shallow layer of water lying on the ground.
+                if look.surface.is_none() && look.ior.is_none() {
+                    look.surface = Some(Surface::Clear);
+                    look.ior = appearance::optical("water");
+                    r.push(Kind::Invented, path, "clear water with slight ripples");
+                }
+                if look.ripples.is_none() {
+                    look.ripples = Some(appearance::RIPPLE_SLIGHT);
+                }
+                Form::Disc
+            }
             Some(ShapeWord::Ground) => {
                 r.push(
                     Kind::Warning,
@@ -882,13 +1111,25 @@ fn read_object(
     }
 
     let is_container = matches!(form, Form::Group(_) | Form::Combine { .. });
-    let base = match &form {
-        Form::Polyhedron(Solid::Prism { .. } | Solid::Pyramid { .. }) => Vec3::new(1.0, 0.8, 1.0),
-        Form::Capsule => Vec3::new(0.4, 1.0, 0.4),
-        Form::Disc => Vec3::new(1.0, 0.0, 1.0),
+    let base = match (&form, shape) {
+        (Form::Box, Some(ShapeWord::Wall)) => Vec3::new(4.0, 2.5, 0.2),
+        (Form::Disc, Some(ShapeWord::Puddle)) => Vec3::new(1.5, 0.0, 1.5),
+        (Form::Tubes { .. }, _) => {
+            let mut probe = Entity::new(String::new(), form.clone(), Vec3::ZERO);
+            probe.center = Vec3::ZERO;
+            let (lo, hi) = probe.local_bounds();
+            hi - lo
+        }
+        (Form::Polyhedron(Solid::Prism { .. } | Solid::Pyramid { .. }), _) => {
+            Vec3::new(1.0, 0.8, 1.0)
+        }
+        (Form::Capsule, _) => Vec3::new(0.4, 1.0, 0.4),
+        (Form::Disc, _) => Vec3::new(1.0, 0.0, 1.0),
         _ => Vec3::splat(1.0),
     };
+    let is_container = is_container || matches!(form, Form::Tubes { .. } | Form::Spot { .. });
     let size = match size {
+        Some(_) if matches!(form, Form::Tubes { .. }) => base,
         Some(s) => s,
         None => {
             let s = base * size_word.unwrap_or(1.0);
@@ -998,12 +1239,91 @@ fn read_object(
     entity.construction = construction;
     entity.edges = edges;
     entity.placeholder_for = placeholder_for;
-    Some(Pending { entity, at })
+    let around = around.map(|name| (name, margin, corner));
+    Some(Pending { entity, at, around })
 }
 
 /// Resolves positions relative to the parent: given, resting on `floor`, or
 /// (when `row`) laid out in a row clear of placed objects; otherwise at the origin.
 fn place(pending: Vec<Pending>, floor: f64, path: &str, row: bool, r: &mut Report) -> Vec<Entity> {
+    let arounds: Vec<_> = pending.iter().map(|p| p.around.clone()).collect();
+    let mut placed = place_only(pending, floor, path, row, r);
+    for (i, around) in arounds.into_iter().enumerate() {
+        if let Some((name, margin, corner)) = around {
+            fit_outline(
+                &mut placed,
+                i,
+                &name,
+                (margin, corner),
+                &format!("{path}[{i}].around"),
+                r,
+            );
+        }
+    }
+    placed
+}
+
+/// Shapes outline `i` as a rounded rectangle around its sibling `name`, on the
+/// sibling's own front plane (an invisible rectangle around text, a sign, a
+/// window), and moves it with the sibling.
+fn fit_outline(
+    entities: &mut [Entity],
+    i: usize,
+    name: &str,
+    (margin, corner): (Option<f64>, Option<f64>),
+    at: &str,
+    r: &mut Report,
+) {
+    let found = entities
+        .iter()
+        .position(|e| e.name.eq_ignore_ascii_case(name));
+    let Some(j) = found.filter(|&j| j != i) else {
+        let names: Vec<&str> = entities.iter().map(|e| e.name.as_str()).collect();
+        r.push(
+            Kind::Unknown,
+            at,
+            format!("no object named {}", unknown_word(name, &names)),
+        );
+        return;
+    };
+    let target = entities[j].clone();
+    let (lo, hi) = target.local_bounds();
+    let m = margin.unwrap_or_else(|| {
+        let m = 0.15 * (hi.y - lo.y);
+        r.push(
+            Kind::Invented,
+            at,
+            format!("a margin of {:.0} mm", m * 1000.0),
+        );
+        m
+    });
+    let z = 0.5 * (lo.z + hi.z);
+    let rect = [
+        Vec3::new(lo.x - m, lo.y - m, z),
+        Vec3::new(hi.x + m, lo.y - m, z),
+        Vec3::new(hi.x + m, hi.y + m, z),
+        Vec3::new(lo.x - m, hi.y + m, z),
+    ];
+    let bent = font::bend_corners(&rect, true, corner.unwrap_or(m));
+    let e = &mut entities[i];
+    if let Form::Tubes { strokes, .. } = &mut e.form {
+        *strokes = vec![bent];
+    }
+    e.center = target.center;
+    e.orientation = target.orientation;
+    e.scale = target.scale;
+    e.facing = target.facing.clone();
+    let (lo, hi) = e.local_bounds();
+    e.size = hi - lo;
+}
+
+fn place_only(
+    pending: Vec<Pending>,
+    floor: f64,
+    path: &str,
+    row: bool,
+    r: &mut Report,
+) -> Vec<Entity> {
     let extent = |e: &Entity| {
         let mut probe = e.clone();
         probe.center = Vec3::ZERO;
@@ -1037,10 +1357,18 @@ fn place(pending: Vec<Pending>, floor: f64, path: &str, row: bool, r: &mut Repor
         .enumerate()
         .map(|(i, p)| {
             let mut e = p.entity;
-            let rest = floor - extent(&e).0.y;
+            // Flat things float a hair above the floor so the two don't fight.
+            let lift = if matches!(e.form, Form::Disc) {
+                0.002
+            } else {
+                0.0
+            };
+            let rest = floor - extent(&e).0.y + lift;
             e.center = match p.at {
                 Some((x, Some(y), z)) => Vec3::new(x, y, z),
                 Some((x, None, z)) => Vec3::new(x, rest, z),
+                // Outlines take their place from what they go around.
+                None if p.around.is_some() => Vec3::ZERO,
                 None if row => {
                     let slot = unplaced.iter().position(|&u| u == i).unwrap_or(0);
                     r.push(
@@ -1125,10 +1453,59 @@ fn read_camera(value: &Node, w: &mut World, r: &mut Report) -> CameraDesc {
     c
 }
 
+/// Standing water: a depth (`1 ft`), or `{ depth: 1 ft, is: rippled murky water }`.
+fn read_flood(v: &Node, at: &str, defs: &Definitions, r: &mut Report) -> Option<(f64, Appearance)> {
+    let mut depth = None;
+    let mut look = Appearance::default();
+    match v {
+        Node::Map(m) => {
+            for (k, val) in m {
+                let here = format!("{at}.{k}");
+                match k.as_str() {
+                    "depth" => match units::parse_length(val) {
+                        Ok(d) => depth = Some(d),
+                        Err(e) => r.push(Kind::Error, here, e),
+                    },
+                    "is" | "looks" | "material" => look.merge(&read_material(val, &here, defs, r)),
+                    other => r.push(
+                        Kind::Unknown,
+                        here,
+                        format!(
+                            "{} is not a flood setting",
+                            unknown_word(other, &["depth", "is"])
+                        ),
+                    ),
+                }
+            }
+        }
+        _ => match units::parse_length(v) {
+            Ok(d) => depth = Some(d),
+            Err(e) => {
+                r.push(Kind::Error, at, e);
+                return None;
+            }
+        },
+    }
+    let depth = depth.unwrap_or_else(|| {
+        r.push(Kind::Invented, at, "a depth of 30 cm");
+        0.3
+    });
+    if look.surface.is_none() {
+        look.surface = Some(Surface::Clear);
+        look.ior = appearance::optical("water");
+    }
+    if look.ripples.is_none() {
+        look.ripples = Some(appearance::RIPPLE_SLIGHT);
+        r.push(Kind::Invented, at, "slight ripples");
+    }
+    Some((depth.max(0.001), look))
+}
+
 fn read_ground(key: &str, value: &Node, defs: &Definitions, r: &mut Report) -> Option<Ground> {
     let mut g = Ground {
         height: 0.0,
         appearance: Appearance::default(),
+        flooded: None,
     };
     match value {
         Node::Bool(false) | Node::Null => return None,
@@ -1165,12 +1542,20 @@ fn read_ground(key: &str, value: &Node, defs: &Definitions, r: &mut Report) -> O
                         Err(e) => r.push(Kind::Error, here, e),
                     },
                     "checker" | "checkered" => g.appearance.checker = matches!(v, Node::Bool(true)),
+                    "flooded" | "water" | "flood" => {
+                        if let Some(f) = read_flood(v, &here, defs, r) {
+                            g.flooded = Some(f);
+                        }
+                    }
                     other => r.push(
                         Kind::Unknown,
                         here,
                         format!(
                             "{} is not a ground setting",
-                            unknown_word(other, &["height", "material", "color", "checker"])
+                            unknown_word(
+                                other,
+                                &["height", "material", "color", "checker", "flooded"]
+                            )
                         ),
                     ),
                 }
@@ -1286,6 +1671,8 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
         "quality",
         "style",
         "variation",
+        "clamp",
+        "denoise",
     ];
     let o = &mut w.output;
     for (key, v) in entries {
@@ -1302,6 +1689,10 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
             }
             "exposure" => num.map_or_else(&mut need_number, |n| o.exposure = n),
             "clamp" | "firefly_clamp" => num.map_or_else(&mut need_number, |n| o.clamp = n.max(0.0)),
+            "denoise" => match v {
+                Node::Bool(b) => o.denoise = *b,
+                _ => r.push(Kind::Error, &here, "expected true or false"),
+            },
             "quality" => match v.as_str().map(str::to_lowercase).as_deref() {
                 Some("draft") => o.samples = 16,
                 Some("preview") => o.samples = 64,
@@ -1528,6 +1919,101 @@ mod tests {
             stool.center.y
         );
         assert!(r.of(Kind::Unknown).any(|e| e.message.contains("'oak'")));
+    }
+
+    #[test]
+    fn flooded_ground_and_water_words() {
+        let (w, r) =
+            load("ground:\n  color: gray\n  flooded: { depth: 1 ft, is: choppy murky water }\n")
+                .unwrap();
+        let (depth, look) = w.ground.unwrap().flooded.unwrap();
+        assert!((depth - 0.3048).abs() < 1e-9);
+        assert_eq!(look.ripples, Some(appearance::RIPPLE_CHOPPY));
+        assert_eq!(look.murk, Some(8.0));
+        assert_eq!(look.ior.map(|(_, n)| n), Some("water"));
+        assert!(!r.has_errors(), "{r}");
+
+        let (w, r) = load("ground:\n  flooded: 20 cm\n").unwrap();
+        let (depth, look) = w.ground.unwrap().flooded.unwrap();
+        assert!((depth - 0.2).abs() < 1e-9);
+        assert_eq!(look.ripples, Some(appearance::RIPPLE_SLIGHT));
+        assert!(r.of(Kind::Invented).any(|e| e.message == "slight ripples"));
+
+        let (w, _) = load("objects:\n  - { name: pond, is: a calm water disc }\n").unwrap();
+        assert_eq!(w.entity("pond").unwrap().appearance.ripples, Some(0.0));
+    }
+
+    #[test]
+    fn outlines_fit_around_objects_and_lights_aim() {
+        let (w, r) = load(
+            "objects:\n\
+             - { name: sign, text: OPEN, is: red neon, height: 0.4, at: [0, 2, 0.05], rotate: { yaw: 10 } }\n\
+             - { name: frame, is: blue neon, around: sign, margin: 0.1 }\n\
+             - { name: halo, around: sing }\n\
+             - { name: lamp, is: a flood light, at: [0, 3, 2], aim: puddle, beam: 80 }\n\
+             - { name: puddle, at: [0, 2] }\n\
+             - { name: spot, is: a warm spotlight, at: [1, 3, 1] }\n",
+        )
+        .unwrap();
+        let sign = w.entity("sign").unwrap();
+        let frame = w.entity("frame").unwrap();
+        assert_eq!(frame.center, sign.center);
+        assert_eq!(frame.orientation, sign.orientation);
+        let (slo, shi) = sign.local_bounds();
+        let (flo, fhi) = frame.local_bounds();
+        assert!(
+            flo.x < slo.x - 0.09 && fhi.x > shi.x + 0.09 && fhi.y > shi.y + 0.09,
+            "{flo:?} {fhi:?}"
+        );
+        assert!(
+            r.of(Kind::Unknown)
+                .any(|e| e.message.contains("'sing' (did you mean 'sign'?)")),
+            "{r}"
+        );
+        let lamp = w.entity("lamp").unwrap();
+        assert_eq!(
+            lamp.form,
+            Form::Spot {
+                beam: 80.0,
+                aim: Some(Target::Entity("puddle".into()))
+            }
+        );
+        let spot = w.entity("spot").unwrap();
+        assert!(matches!(spot.form, Form::Spot { beam, aim: None } if beam == 35.0));
+        assert!(r.of(Kind::Invented).any(|e| e.at == "objects[5].aim"));
+    }
+
+    #[test]
+    fn neon_text_paths_walls_and_puddles() {
+        let (w, r) = load(
+            "objects:\n\
+             - { name: sign, text: OPEN, is: red neon, height: 0.4, at: [0, 2, 0] }\n\
+             - { name: frame, is: blue neon, path: [[-1, -0.5], [1, -0.5], [1, 0.5], [-1, 0.5]], closed: true, corner_radius: 0.1 }\n\
+             - { name: back, is: red brick wall }\n\
+             - { name: puddle, at: [0, 1] }\n\
+             - { text: Café }\n",
+        )
+        .unwrap();
+        let sign = w.entity("sign").unwrap();
+        assert!(matches!(&sign.form, Form::Tubes { strokes, .. } if strokes.len() == 5));
+        assert!((sign.size.y - 0.4).abs() < 0.03, "{:?}", sign.size);
+        assert_eq!(sign.appearance.gas, Some("neon"));
+        let frame = w.entity("frame").unwrap();
+        assert!(matches!(&frame.form, Form::Tubes { strokes, .. } if strokes[0].len() > 12));
+        let back = w.entity("back").unwrap();
+        assert_eq!(back.form, Form::Box);
+        assert_eq!(back.size, Vec3::new(4.0, 2.5, 0.2));
+        assert!(back.appearance.brick);
+        let puddle = w.entity("puddle").unwrap();
+        assert_eq!(puddle.form, Form::Disc);
+        assert!((puddle.center.y - 0.002).abs() < 1e-9);
+        assert_eq!(puddle.appearance.surface, Some(Surface::Clear));
+        assert_eq!(puddle.appearance.ior.map(|(_, n)| n), Some("water"));
+        assert!(puddle.appearance.ripples.is_some());
+        assert!(
+            r.of(Kind::Unknown)
+                .any(|e| e.message.contains("no letter 'é'"))
+        );
     }
 
     #[test]

@@ -20,10 +20,30 @@ pub enum Texture {
         b: Spectrum,
         scale: f64,
     },
+    /// Running-bond brickwork on the plane the surface mostly faces. `size`
+    /// is one brick (length, height); `joint` the mortar width. Each brick's
+    /// shade varies a little, deterministically.
+    Brick {
+        brick: Spectrum,
+        mortar: Spectrum,
+        size: (f64, f64),
+        joint: f64,
+    },
+}
+
+/// A deterministic hash of a brick's cell, mapped to [0, 1).
+fn cell_hash(a: i64, b: i64) -> f64 {
+    let mut h = (a as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (b as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h >> 11) as f64 / (1u64 << 53) as f64
 }
 
 impl Texture {
-    pub fn eval(&self, p: Vec3, l: f64) -> f64 {
+    /// Value at point `p` on a surface with normal `n`.
+    pub fn eval(&self, p: Vec3, n: Vec3, l: f64) -> f64 {
         match self {
             Texture::Solid(s) => s.eval(l),
             Texture::Checker { a, b, scale } => {
@@ -34,6 +54,37 @@ impl Texture {
                     a.eval(l)
                 } else {
                     b.eval(l)
+                }
+            }
+            Texture::Brick {
+                brick,
+                mortar,
+                size,
+                joint,
+            } => {
+                // Lay bricks along whichever horizontal axis the surface runs.
+                let along = if n.x.abs() > n.z.abs() { p.z } else { p.x };
+                let (bw, bh) = (size.0 + joint, size.1 + joint);
+                let row = (p.y / bh).floor();
+                let shift = if (row as i64).rem_euclid(2) == 1 {
+                    0.5 * bw
+                } else {
+                    0.0
+                };
+                let col = ((along + shift) / bw).floor();
+                let (u, v) = (along + shift - col * bw, p.y - row * bh);
+                // Horizontal surfaces (tops of walls) show brick faces only.
+                let in_joint = n.y.abs() < 0.7 && (u < *joint || v < *joint);
+                // Fired clay and mortar are speckled, not flat paint.
+                let grain = crate::bump::fbm(p * 60.0, 3);
+                if in_joint {
+                    mortar.eval(l) * (0.75 + 0.5 * crate::bump::fbm(p * 300.0, 2))
+                } else {
+                    let speck = crate::bump::value_noise(p * 500.0);
+                    brick.eval(l)
+                        * (0.78 + 0.4 * cell_hash(row as i64, col as i64))
+                        * (0.7 + 0.5 * grain)
+                        * (0.85 + 0.25 * speck)
                 }
             }
         }
@@ -56,9 +107,17 @@ pub enum Material {
         roughness: f64,
     },
     /// Clear, smooth, refractive. `tint` multiplies each transmission and reflection.
+    /// `absorption` (per meter) dims light traveling inside, more at some
+    /// wavelengths than others. `ripple` is the slope of small surface waves
+    /// (0 = still). A `liquid` surface lets light from lamps reach what lies
+    /// beneath it directly (an approximation: the bending at the surface and
+    /// the focused patterns it would make are ignored).
     Dielectric {
         ior: Ior,
         tint: Spectrum,
+        absorption: Option<Spectrum>,
+        ripple: f64,
+        liquid: bool,
     },
     /// Diffuse base under a glossy clear coat: paint, plastic, varnish.
     Plastic {
@@ -207,6 +266,66 @@ impl Material {
     }
 
     /// True when [`Material::eval`] can be non-zero (light sampling is worthwhile).
+    /// Shading normal from surface relief (ripples, brickwork), if any. Only
+    /// returned when it still faces the side the ray came from.
+    pub fn bump(&self, hit: &Hit, wo: Vec3) -> Option<Vec3> {
+        let n = match self {
+            Material::Dielectric { ripple, .. } if *ripple > 0.0 => {
+                crate::bump::ripple_normal(hit.point, hit.normal, *ripple)
+            }
+            Material::Diffuse {
+                albedo: Texture::Brick { size, joint, .. },
+            } => crate::bump::brick_normal(hit.point, hit.normal, *size, *joint),
+            _ => return None,
+        };
+        (n.dot(wo) > 0.02).then_some(n)
+    }
+
+    /// Surface color for the denoiser's edge finding, as rough RGB; `None`
+    /// for mirror-like surfaces the guide should look through.
+    pub fn guide_albedo(&self, hit: &Hit) -> Option<Vec3> {
+        let rgb = |f: &dyn Fn(f64) -> f64| Vec3::new(f(610.0), f(550.0), f(465.0));
+        match self {
+            Material::Diffuse { albedo } => Some(rgb(&|l| albedo.eval(hit.point, hit.normal, l))),
+            Material::Plastic { albedo, .. } => Some(rgb(&|l| albedo.eval(l))),
+            Material::Metal { albedo, roughness } if alpha(*roughness) >= SMOOTH => {
+                Some(rgb(&|l| albedo.eval(l)))
+            }
+            Material::Emissive { .. } => Some(Vec3::splat(1.0)),
+            _ => None,
+        }
+    }
+
+    /// Absorption per meter inside this material, if it has any.
+    pub fn absorption(&self) -> Option<&Spectrum> {
+        match self {
+            Material::Dielectric { absorption, .. } => absorption.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// A liquid surface: shadow rays pass through it (see [`Material::Dielectric`]).
+    pub fn is_liquid(&self) -> bool {
+        matches!(self, Material::Dielectric { liquid: true, .. })
+    }
+
+    /// Fraction of light passing through this surface at `cos` to its normal.
+    pub fn transmittance(&self, cos: f64, front_face: bool, l: f64) -> f64 {
+        match self {
+            Material::Dielectric { ior, tint, .. } => {
+                let n_l = ior.at(l);
+                let eta = if front_face { 1.0 / n_l } else { n_l };
+                let sin = (1.0 - cos * cos).max(0.0).sqrt();
+                if eta * sin > 1.0 {
+                    0.0
+                } else {
+                    (1.0 - schlick(cos, eta)) * tint.eval(l)
+                }
+            }
+            _ => 0.0,
+        }
+    }
+
     pub fn has_smooth_part(&self) -> bool {
         match self {
             Material::Diffuse { .. } | Material::Plastic { .. } => true,
@@ -225,7 +344,9 @@ impl Material {
         }
         match self {
             Material::Diffuse { albedo } => (
-                each(l, |x| albedo.eval(hit.point, x) * i.z * FRAC_1_PI),
+                each(l, |x| {
+                    albedo.eval(hit.point, hit.normal, x) * i.z * FRAC_1_PI
+                }),
                 i.z * FRAC_1_PI,
             ),
             Material::Metal { albedo, roughness } => {
@@ -312,7 +433,7 @@ impl Material {
                 let i = cosine_sample(rng);
                 smooth(
                     frame.to_world(i),
-                    each(l, |x| albedo.eval(hit.point, x)),
+                    each(l, |x| albedo.eval(hit.point, hit.normal, x)),
                     false,
                     i.z * FRAC_1_PI,
                 )
@@ -341,7 +462,7 @@ impl Material {
                     ggx::pdf(o, i, a),
                 )
             }
-            Material::Dielectric { ior, tint } => {
+            Material::Dielectric { ior, tint, .. } => {
                 let n_l = ior.at(l[0]);
                 let eta = if hit.front_face { 1.0 / n_l } else { n_l };
                 let cos = wo.dot(n).min(1.0);

@@ -31,7 +31,32 @@ pub enum Spectrum {
         lines: Vec<(f64, f64)>,
         width_nm: f64,
     },
+    /// Measured values (nm, value), linearly interpolated, held flat past the ends.
+    Table(&'static [(f64, f64)]),
 }
+
+/// Absorption of pure water, per meter (Pope & Fry 1997 for 380–700 nm;
+/// Smith & Baker 1981 beyond). Red is absorbed most, so deep water looks blue-green.
+pub const WATER_ABSORPTION: &[(f64, f64)] = &[
+    (380.0, 0.0114),
+    (400.0, 0.0066),
+    (420.0, 0.0045),
+    (440.0, 0.0064),
+    (460.0, 0.0098),
+    (480.0, 0.0150),
+    (500.0, 0.0257),
+    (520.0, 0.0477),
+    (540.0, 0.0507),
+    (560.0, 0.0708),
+    (580.0, 0.1080),
+    (600.0, 0.2224),
+    (620.0, 0.2755),
+    (640.0, 0.3240),
+    (660.0, 0.4100),
+    (680.0, 0.4650),
+    (700.0, 0.6500),
+    (720.0, 1.1690),
+];
 
 /// Gas-discharge lamps by name: neon, sodium, mercury (also argon tubes,
 /// which glow blue from their mercury content).
@@ -68,9 +93,23 @@ pub fn gas(name: &str) -> Option<Spectrum> {
         ],
         _ => return None,
     };
-    Some(Spectrum::Lines {
+    // Real discharge lines are far narrower; 8 nm keeps the color while
+    // letting random wavelength samples find the light (much less noise).
+    // Weights are normalized so the spectrum averages 1 over the visible range,
+    // like a constant spectrum, so `glow` means the same power for every lamp.
+    let width_nm = 8.0;
+    let shape = Spectrum::Lines {
         lines: lines.to_vec(),
-        width_nm: 4.0,
+        width_nm,
+    };
+    let steps = 680;
+    let mean = (0..steps)
+        .map(|i| shape.eval(LAMBDA_MIN + LAMBDA_RANGE * (i as f64 + 0.5) / steps as f64))
+        .sum::<f64>()
+        / steps as f64;
+    Some(Spectrum::Lines {
+        lines: lines.iter().map(|&(c, w)| (c, w / mean)).collect(),
+        width_nm,
     })
 }
 
@@ -91,6 +130,17 @@ impl Spectrum {
                 (-0.5 * t * t).exp()
             }
             Spectrum::Scaled(s, k) => s.eval(l) * k,
+            Spectrum::Table(t) => {
+                let i = t.partition_point(|&(x, _)| x < l);
+                if i == 0 {
+                    t[0].1
+                } else if i == t.len() {
+                    t[t.len() - 1].1
+                } else {
+                    let ((x0, y0), (x1, y1)) = (t[i - 1], t[i]);
+                    y0 + (y1 - y0) * (l - x0) / (x1 - x0)
+                }
+            }
             Spectrum::Lines { lines, width_nm } => lines
                 .iter()
                 .map(|&(c, w)| {

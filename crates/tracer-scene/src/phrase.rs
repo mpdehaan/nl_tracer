@@ -28,6 +28,11 @@ pub enum ShapeWord {
     Dodecahedron,
     Icosahedron,
     Hypercube,
+    Wall,
+    Puddle,
+    Spotlight,
+    Floodlight,
+    Outline,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +261,32 @@ pub const VOCABULARY: &[&str] = &[
     "checker",
     "checkered",
     "checkerboard",
+    "brick",
+    "bricks",
+    "wall",
+    "walls",
+    "puddle",
+    "puddles",
+    "rippled",
+    "ripply",
+    "rippling",
+    "ripples",
+    "choppy",
+    "wavy",
+    "windblown",
+    "calm",
+    "still",
+    "glassy",
+    "murky",
+    "muddy",
+    "spotlight",
+    "spotlights",
+    "spot",
+    "floodlight",
+    "floodlights",
+    "flood",
+    "outline",
+    "border",
 ];
 
 fn shape_word(w: &str) -> Option<ShapeWord> {
@@ -276,6 +307,11 @@ fn shape_word(w: &str) -> Option<ShapeWord> {
         "dodecahedron" => ShapeWord::Dodecahedron,
         "icosahedron" => ShapeWord::Icosahedron,
         "hypercube" | "tesseract" => ShapeWord::Hypercube,
+        "wall" | "walls" => ShapeWord::Wall,
+        "puddle" | "puddles" => ShapeWord::Puddle,
+        "spotlight" | "spotlights" | "spot" => ShapeWord::Spotlight,
+        "floodlight" | "floodlights" | "flood" => ShapeWord::Floodlight,
+        "outline" | "border" => ShapeWord::Outline,
         _ => return None,
     })
 }
@@ -379,6 +415,13 @@ fn material_word(w: &str, a: &mut Appearance) -> bool {
         "candlelit" | "candle" => a.kelvin = Some(1850.0),
         "cool" => a.kelvin = Some(6500.0),
         "checker" | "checkered" | "checkerboard" => a.checker = true,
+        "brick" | "bricks" => a.brick = true,
+        "rippled" | "ripply" | "rippling" | "ripples" | "rippled," => {
+            a.ripples = Some(appearance::RIPPLE_SLIGHT)
+        }
+        "choppy" | "wavy" | "windblown" => a.ripples = Some(appearance::RIPPLE_CHOPPY),
+        "calm" | "still" | "glassy" => a.ripples = Some(0.0),
+        "murky" | "muddy" => a.murk = Some(8.0),
         _ => return false,
     }
     true
@@ -463,6 +506,12 @@ fn multiword(text: &str, p: &mut Phrase) -> String {
     }
     if take("on its side") {
         p.orientation = Some((0.0, 0.0, 90.0));
+    }
+    if take("flood light") || take("flood lamp") {
+        p.shape = Some(ShapeWord::Floodlight);
+    }
+    if take("spot light") {
+        p.shape = Some(ShapeWord::Spotlight);
     }
     if take("edges only") || take("just the edges") {
         p.build = Some(BuildWord::Wireframe);

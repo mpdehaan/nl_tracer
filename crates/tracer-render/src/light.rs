@@ -36,6 +36,14 @@ pub enum LightShape {
         b: Vec3,
         radius: f64,
     },
+    /// A point that shines into a cone (spotlight, flood light). It has no
+    /// surface, so it is only found by light sampling.
+    Spot {
+        position: Vec3,
+        direction: Vec3,
+        cos_outer: f64,
+        cos_inner: f64,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -47,8 +55,13 @@ pub struct Light {
 
 pub struct LightSample {
     pub point: Vec3,
-    /// Solid-angle density at the shading point (light choice excluded).
+    /// Solid-angle density at the shading point (light choice excluded). For
+    /// a point light, the squared distance (so emission / pdf = intensity / d²).
     pub pdf: f64,
+    /// Multiplies the emission (a spotlight's beam falloff); 1 otherwise.
+    pub scale: f64,
+    /// A point light: BSDF sampling can never find it, so no MIS.
+    pub delta: bool,
 }
 
 /// Uniform scale of a similarity transform, or `None` if it skews or stretches.
@@ -122,16 +135,42 @@ impl Light {
             },
             Shape::Plane { .. } => return None,
         };
+        Self::finish(shape, p.material)
+    }
+
+    /// A spotlight at `position` aimed along `direction`: full brightness
+    /// within `inner_deg` of the axis, fading to dark at `outer_deg`.
+    pub fn spot(
+        position: Vec3,
+        direction: Vec3,
+        outer_deg: f64,
+        inner_deg: f64,
+        material: MaterialId,
+    ) -> Light {
+        let outer = outer_deg.clamp(0.5, 179.0);
+        let inner = inner_deg.clamp(0.0, outer);
+        let shape = LightShape::Spot {
+            position,
+            direction: direction.normalized(),
+            cos_outer: outer.to_radians().cos(),
+            cos_inner: inner.to_radians().cos(),
+        };
+        Self::finish(shape, material).expect("spot lights always have extent")
+    }
+
+    fn finish(shape: LightShape, material: MaterialId) -> Option<Light> {
         let area = match &shape {
             LightShape::Sphere { radius, .. } => 4.0 * PI * radius * radius,
             LightShape::Faces(f) => f.iter().map(|&(_, u, v)| face_area(u, v)).sum(),
             LightShape::Disc { u, v, .. } => PI * face_area(*u, *v),
             LightShape::Triangle { a, b, c } => 0.5 * face_area(*b - *a, *c - *a),
             LightShape::Tube { a, b, radius } => TAU * radius * (*b - *a).length(),
+            // For choosing among lights: the beam's solid angle stands in for area.
+            LightShape::Spot { cos_outer, .. } => TAU * (1.0 - cos_outer),
         };
         (area > 0.0).then_some(Light {
             shape,
-            material: p.material,
+            material,
             area,
         })
     }
@@ -173,6 +212,8 @@ impl Light {
                     return Some(LightSample {
                         point: p,
                         pdf: self.to_solid_angle(from, p, n),
+                        scale: 1.0,
+                        delta: false,
                     });
                 }
                 let cos_max = (1.0 - r2 / d2).max(0.0).sqrt();
@@ -189,6 +230,8 @@ impl Light {
                 return Some(LightSample {
                     point: p,
                     pdf: 1.0 / (TAU * (1.0 - cos_max)),
+                    scale: 1.0,
+                    delta: false,
                 });
             }
             LightShape::Faces(faces) => {
@@ -221,6 +264,30 @@ impl Light {
                     (*b - *a).cross(*c - *a).normalized(),
                 )
             }
+            LightShape::Spot {
+                position,
+                direction,
+                cos_outer,
+                cos_inner,
+            } => {
+                let to = from - *position;
+                let d2 = to.length_squared();
+                if d2 < 1e-12 {
+                    return None;
+                }
+                let cos = to.dot(*direction) / d2.sqrt();
+                if cos <= *cos_outer {
+                    return None;
+                }
+                let t = ((cos - cos_outer) / (cos_inner - cos_outer).max(1e-9)).clamp(0.0, 1.0);
+                let falloff = t * t * (3.0 - 2.0 * t);
+                return Some(LightSample {
+                    point: *position,
+                    pdf: d2,
+                    scale: falloff,
+                    delta: true,
+                });
+            }
             LightShape::Tube { a, b, radius } => {
                 let axis = (*b - *a).normalized();
                 let (e1, e2) = onb(axis);
@@ -230,7 +297,12 @@ impl Light {
             }
         };
         let pdf = self.to_solid_angle(from, point, normal);
-        (pdf > 0.0).then_some(LightSample { point, pdf })
+        (pdf > 0.0).then_some(LightSample {
+            point,
+            pdf,
+            scale: 1.0,
+            delta: false,
+        })
     }
 
     /// Solid-angle density with which [`Light::sample`] picks `point` (with
@@ -257,9 +329,35 @@ impl Light {
                     0.0
                 }
             }
+            LightShape::Spot { .. } => 0.0,
             _ => self.to_solid_angle(from, point, normal),
         }
     }
+
+    /// A sphere around the light, for weighting lights by distance.
+    fn bounding_sphere(&self) -> (Vec3, f64) {
+        match &self.shape {
+            LightShape::Sphere { center, radius } => (*center, *radius),
+            LightShape::Faces(f) => {
+                let pts: Vec<Vec3> = f
+                    .iter()
+                    .flat_map(|&(o, u, v)| [o, o + u, o + v, o + u + v])
+                    .collect();
+                around(&pts)
+            }
+            LightShape::Disc { center, u, v } => (*center, u.length().max(v.length())),
+            LightShape::Triangle { a, b, c } => around(&[*a, *b, *c]),
+            LightShape::Tube { a, b, radius } => {
+                ((*a + *b) * 0.5, (*b - *a).length() * 0.5 + radius)
+            }
+            LightShape::Spot { position, .. } => (*position, 0.0),
+        }
+    }
+}
+
+fn around(pts: &[Vec3]) -> (Vec3, f64) {
+    let c = pts.iter().fold(Vec3::ZERO, |s, &p| s + p) / pts.len() as f64;
+    (c, pts.iter().map(|&p| (p - c).length()).fold(0.0, f64::max))
 }
 
 fn uniform_sphere(rng: &mut Rng) -> Vec3 {
@@ -269,10 +367,17 @@ fn uniform_sphere(rng: &mut Rng) -> Vec3 {
     Vec3::new(r * phi.cos(), r * phi.sin(), z)
 }
 
-/// The scene's sampleable lights and a table for picking one by power.
+/// Above this many lights, choose by power alone (distance weighting costs
+/// a pass over every light).
+const LOCAL_CHOICE_LIMIT: usize = 512;
+
+/// The scene's sampleable lights, chosen by power over squared distance
+/// from the point being lit, plus the sky.
 #[derive(Clone, Debug, Default)]
 pub struct LightSet {
     pub lights: Vec<Light>,
+    power: Vec<f64>,
+    spheres: Vec<(Vec3, f64)>,
     cdf: Vec<f64>,
     /// Probability that a light sample goes to the sky instead.
     pub sky: f64,
@@ -280,21 +385,32 @@ pub struct LightSet {
 
 impl LightSet {
     pub fn new(lights: Vec<Light>, materials: &[Material], sky: bool) -> Self {
-        let mut total = 0.0;
-        let mut cdf = Vec::with_capacity(lights.len());
-        for l in &lights {
-            total += l.power(materials).max(1e-12);
-            cdf.push(total);
-        }
-        for c in &mut cdf {
-            *c /= total;
-        }
+        let power: Vec<f64> = lights
+            .iter()
+            .map(|l| l.power(materials).max(1e-12))
+            .collect();
+        let spheres = lights.iter().map(Light::bounding_sphere).collect();
+        let total: f64 = power.iter().sum();
+        let mut acc = 0.0;
+        let cdf = power
+            .iter()
+            .map(|p| {
+                acc += p / total;
+                acc
+            })
+            .collect();
         let sky = match (sky, lights.is_empty()) {
             (false, _) => 0.0,
             (true, true) => 1.0,
             (true, false) => 0.5,
         };
-        Self { lights, cdf, sky }
+        Self {
+            lights,
+            power,
+            spheres,
+            cdf,
+            sky,
+        }
     }
 
     /// Nothing to sample: no lights and no sky.
@@ -302,9 +418,19 @@ impl LightSet {
         self.lights.is_empty() && self.sky == 0.0
     }
 
-    /// Picks the sky (`None`) or a light: (index, probability). Returns
-    /// `Some(None, p)` for the sky.
-    pub fn choose(&self, rng: &mut Rng) -> Option<(Option<usize>, f64)> {
+    /// How much light `i` is likely to matter at `from`.
+    fn weight(&self, i: usize, from: Vec3) -> f64 {
+        let (c, r) = self.spheres[i];
+        let d2 = (c - from).length_squared().max(r * r).max(1e-6);
+        self.power[i] / d2
+    }
+
+    fn local(&self) -> bool {
+        self.lights.len() <= LOCAL_CHOICE_LIMIT
+    }
+
+    /// Picks the sky (`None`) or a light for lighting `from`, with its probability.
+    pub fn choose(&self, from: Vec3, rng: &mut Rng) -> Option<(Option<usize>, f64)> {
         if self.is_empty() {
             return None;
         }
@@ -313,16 +439,32 @@ impl LightSet {
             return Some((None, self.sky));
         }
         let u = (u - self.sky) / (1.0 - self.sky);
-        let i = self
-            .cdf
-            .partition_point(|&c| c <= u)
-            .min(self.lights.len() - 1);
-        Some((Some(i), self.probability(i)))
+        let n = self.lights.len();
+        if !self.local() {
+            let i = self.cdf.partition_point(|&c| c <= u).min(n - 1);
+            return Some((Some(i), self.probability(from, i)));
+        }
+        let total: f64 = (0..n).map(|i| self.weight(i, from)).sum();
+        let mut target = u * total;
+        for i in 0..n {
+            let w = self.weight(i, from);
+            if target < w || i == n - 1 {
+                return Some((Some(i), (1.0 - self.sky) * w / total));
+            }
+            target -= w;
+        }
+        None
     }
 
-    /// Probability of choosing light `i` (sky share included).
-    pub fn probability(&self, i: usize) -> f64 {
-        (1.0 - self.sky) * (self.cdf[i] - if i == 0 { 0.0 } else { self.cdf[i - 1] })
+    /// Probability that [`LightSet::choose`] picks light `i` from `from`.
+    pub fn probability(&self, from: Vec3, i: usize) -> f64 {
+        let share = if self.local() {
+            let total: f64 = (0..self.lights.len()).map(|k| self.weight(k, from)).sum();
+            self.weight(i, from) / total
+        } else {
+            self.cdf[i] - if i == 0 { 0.0 } else { self.cdf[i - 1] }
+        };
+        (1.0 - self.sky) * share
     }
 }
 
@@ -343,7 +485,10 @@ mod tests {
                     let t = (s.point - *a).dot(ab) / ab.length_squared();
                     (s.point - (*a + ab * t)).normalized()
                 }
-                LightShape::Faces(_) | LightShape::Disc { .. } | LightShape::Triangle { .. } => {
+                LightShape::Faces(_)
+                | LightShape::Disc { .. }
+                | LightShape::Triangle { .. }
+                | LightShape::Spot { .. } => {
                     continue;
                 }
             };

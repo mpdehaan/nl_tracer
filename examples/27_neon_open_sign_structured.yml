@@ -1,0 +1,59 @@
+# The neon OPEN sign from 26_neon_open_sign.yml, written with exact keys so it
+# renders today. When prose reading arrives (M2), 26 should come out the same.
+objects:
+  - name: wall
+    is: a red brick wall
+    size: [9, 3.2, 0.25]
+    at: [0, -0.125]
+
+  - name: sign
+    text: OPEN
+    is: red neon
+    glow: 20
+    height: 0.42
+    thickness: 14 mm
+    at: [0, 1.4, 0.06]
+
+  # The outline is fitted around the sign's lettering, not drawn by hand.
+  - name: outline
+    is: blue neon
+    glow: 12
+    around: sign
+    margin: 10 cm
+    thickness: 10 mm
+
+  # A flood light high on the wall, washing the bricks below it.
+  - name: wall light
+    is: a warm flood light
+    at: [-2.2, 3.0, 0.5]
+    aim: [-1.6, 0.6, 0]
+    beam: 120
+    brightness: 2.5
+    temperature: 3200 K
+
+  # A dim street light behind the camera, lighting the flooded street.
+  - name: street light
+    is: a flood light
+    at: [1.5, 4.5, 6.5]
+    aim: [0, 0, 1.5]
+    beam: 150
+    brightness: 30
+    temperature: 6500 K
+
+camera:
+  position: [0, 0.5, 4.6]
+  look_at: [0, 0.8, 0]
+  lens: 24mm
+  f_stop: 5.6
+  focus: sign
+
+# The street is flooded about a foot deep with gently rippling water.
+ground:
+  color: "#4a5872"
+  flooded:
+    depth: 1 ft
+    is: rippled water
+sky: night
+  
+render:
+  samples: 128
