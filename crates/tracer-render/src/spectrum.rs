@@ -16,9 +16,14 @@ pub enum Spectrum {
     Rgb(f64, f64, f64),
     /// Planck radiator, normalized to 1 at 560 nm so brightness is roughly
     /// independent of temperature.
-    Blackbody { kelvin: f64 },
+    Blackbody {
+        kelvin: f64,
+    },
     /// Narrow band (lasers, sodium lamps, neon).
-    Gaussian { center_nm: f64, width_nm: f64 },
+    Gaussian {
+        center_nm: f64,
+        width_nm: f64,
+    },
     Scaled(Box<Spectrum>, f64),
 }
 
@@ -31,7 +36,10 @@ impl Spectrum {
                 r * br + g * bg + b * bb
             }
             Spectrum::Blackbody { kelvin } => planck(l, *kelvin) / planck(560.0, *kelvin),
-            Spectrum::Gaussian { center_nm, width_nm } => {
+            Spectrum::Gaussian {
+                center_nm,
+                width_nm,
+            } => {
                 let t = (l - center_nm) / width_nm;
                 (-0.5 * t * t).exp()
             }
@@ -111,13 +119,20 @@ impl ColorPipeline {
             sum += cie_xyz(LAMBDA_MIN + (i as f64 + 0.5) * dl) * dl;
         }
         let white = xyz_to_linear_srgb(sum / sum.y);
-        Self { y_norm: sum.y, white }
+        Self {
+            y_norm: sum.y,
+            white,
+        }
     }
 
     /// `xyz` estimates ∫ L(λ)·cmf(λ) dλ over the sampled range.
     pub fn to_rgb(&self, xyz: Vec3) -> Vec3 {
         let rgb = xyz_to_linear_srgb(xyz / self.y_norm);
-        Vec3::new(rgb.x / self.white.x, rgb.y / self.white.y, rgb.z / self.white.z)
+        Vec3::new(
+            rgb.x / self.white.x,
+            rgb.y / self.white.y,
+            rgb.z / self.white.z,
+        )
     }
 
     /// Exact (numerically integrated) RGB of a spectrum. Handy for tests and previews.
@@ -138,13 +153,25 @@ impl ColorPipeline {
 pub enum Ior {
     Constant(f64),
     /// n(λ) = a + b / λ², with λ in micrometers.
-    Cauchy { a: f64, b: f64 },
+    Cauchy {
+        a: f64,
+        b: f64,
+    },
 }
 
 impl Ior {
-    pub const WATER: Ior = Ior::Cauchy { a: 1.3199, b: 0.004_05 };
-    pub const ICE: Ior = Ior::Cauchy { a: 1.2996, b: 0.0033 };
-    pub const GLASS: Ior = Ior::Cauchy { a: 1.5046, b: 0.0042 };
+    pub const WATER: Ior = Ior::Cauchy {
+        a: 1.3199,
+        b: 0.004_05,
+    };
+    pub const ICE: Ior = Ior::Cauchy {
+        a: 1.2996,
+        b: 0.0033,
+    };
+    pub const GLASS: Ior = Ior::Cauchy {
+        a: 1.5046,
+        b: 0.0042,
+    };
     /// Heavy flint glass: strong dispersion, good for prisms.
     pub const FLINT: Ior = Ior::Cauchy { a: 1.70, b: 0.0256 };
     pub const DIAMOND: Ior = Ior::Cauchy { a: 2.38, b: 0.0134 };

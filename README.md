@@ -14,13 +14,18 @@ physical), blackbody and narrow-band emitters, a thin-lens camera with focal
 length in mm, f-stop and focus distance, diffuse/metal/glass/plastic
 materials, a BVH, deterministic seeded output and PNG files.
 
-The language layer starts at M1–M3.
+**M1: scene files.** Structured YAML (objects, ground, sky, camera, render)
+with units, color names and short phrases (`is: a polished gold sphere`). Every
+run prints a report of what wasn't understood, what isn't supported yet,
+placeholders and invented defaults. Prose is kept and reported until M2 reads it.
 
 ## Try it
 
 ```sh
-cargo run --release -- render --scene showcase      # writes out/showcase.png
-cargo run --release -- render --scene blackbody --spp 512
+cargo run --release -- render examples/18_structured_table.yml   # writes out/18_structured_table.png
+cargo run --release -- explain examples/16_garden.yml           # what was understood
+cargo run --release -- render --demo showcase
+cargo run --release -- render --demo blackbody --spp 512
 cargo run --release -- help
 cargo test
 ```

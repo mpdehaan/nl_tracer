@@ -66,6 +66,17 @@ render:
   variation: 0          # change for an alternative reading of vague text
 ```
 
+M1 reads the structured parts today; see `examples/18_structured_table.yml`.
+- An object can be a phrase (`- a polished gold sphere`) or keys. `is:` takes a
+  short phrase: shape word, size word, color with shade, material and finish
+  words. Unknown words are reported; an unknown noun becomes a placeholder box.
+- `at: [x, y, z]` is the center; `at: [x, z]` means resting on the ground there;
+  no `at` lays objects out in a row (reported as invented).
+- `camera:` takes `position`, `look_at` (point or object name), `lens`,
+  `f_stop`, `focus` (distance or object name), `roll`.
+- `ground:` and `sky:` take a phrase or keys; leaving them out invents defaults.
+- `tracer explain file.yml` prints what was understood and the report.
+
 Units: anything stated ("three feet", "2 m", "an inch") is converted. Internally
 the unit is **meters, y-up, right-handed**. Wavelengths are nanometers, 380–720.
 
@@ -284,7 +295,7 @@ Physically based light transport, upgraded as scenes demand it:
 | # | Milestone | Proves |
 |---|---|---|
 | M0 | Core spectral path tracer, PNG output, demo scenes | renderer works ✅ |
-| M1 | Structured YAML → render scene (`tracer-scene`) | middle representation |
+| M1 | Structured YAML → render scene (`tracer-scene`), report, `tracer explain` | middle representation ✅ |
 | M2 | Coordinates, grids, units, relative placement in prose | parser, constraints |
 | M3 | Lexicon, report, placeholders, golden tests | the growth loop |
 | M4 | Materials, environment, sky and sun, interiors basics | adjectives change appearance |

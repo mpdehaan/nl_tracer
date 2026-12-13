@@ -8,8 +8,16 @@ const LEAF_SIZE: usize = 4;
 
 #[derive(Clone, Debug)]
 enum Node {
-    Leaf { bounds: Aabb, start: usize, count: usize },
-    Interior { bounds: Aabb, left: usize, right: usize },
+    Leaf {
+        bounds: Aabb,
+        start: usize,
+        count: usize,
+    },
+    Interior {
+        bounds: Aabb,
+        left: usize,
+        right: usize,
+    },
 }
 
 impl Node {
@@ -29,36 +37,69 @@ pub struct Bvh {
 impl Bvh {
     /// Every primitive must have bounds.
     pub fn build(prims: &[Primitive]) -> Self {
-        let bounds: Vec<Aabb> =
-            prims.iter().map(|p| p.shape.bounds().expect("BVH primitive must be bounded")).collect();
+        let bounds: Vec<Aabb> = prims
+            .iter()
+            .map(|p| p.shape.bounds().expect("BVH primitive must be bounded"))
+            .collect();
         let centroids: Vec<Vec3> = bounds.iter().map(Aabb::centroid).collect();
-        let mut bvh = Bvh { nodes: Vec::new(), indices: (0..prims.len()).collect() };
+        let mut bvh = Bvh {
+            nodes: Vec::new(),
+            indices: (0..prims.len()).collect(),
+        };
         if !prims.is_empty() {
             bvh.build_range(&bounds, &centroids, 0, prims.len());
         }
         bvh
     }
 
-    fn build_range(&mut self, bounds: &[Aabb], centroids: &[Vec3], start: usize, end: usize) -> usize {
+    fn build_range(
+        &mut self,
+        bounds: &[Aabb],
+        centroids: &[Vec3],
+        start: usize,
+        end: usize,
+    ) -> usize {
         let range = &mut self.indices[start..end];
-        let node_bounds = range.iter().fold(Aabb::empty(), |b, &i| b.union(&bounds[i]));
-        let centroid_bounds = range.iter().fold(Aabb::empty(), |b, &i| b.grow(centroids[i]));
+        let node_bounds = range
+            .iter()
+            .fold(Aabb::empty(), |b, &i| b.union(&bounds[i]));
+        let centroid_bounds = range
+            .iter()
+            .fold(Aabb::empty(), |b, &i| b.grow(centroids[i]));
         let (axis, extent) = centroid_bounds.longest_axis();
         let id = self.nodes.len();
         if end - start <= LEAF_SIZE || extent <= 0.0 {
-            self.nodes.push(Node::Leaf { bounds: node_bounds, start, count: end - start });
+            self.nodes.push(Node::Leaf {
+                bounds: node_bounds,
+                start,
+                count: end - start,
+            });
             return id;
         }
         range.sort_unstable_by(|&a, &b| centroids[a][axis].total_cmp(&centroids[b][axis]));
         let mid = start + (end - start) / 2;
-        self.nodes.push(Node::Leaf { bounds: node_bounds, start, count: 0 });
+        self.nodes.push(Node::Leaf {
+            bounds: node_bounds,
+            start,
+            count: 0,
+        });
         let left = self.build_range(bounds, centroids, start, mid);
         let right = self.build_range(bounds, centroids, mid, end);
-        self.nodes[id] = Node::Interior { bounds: node_bounds, left, right };
+        self.nodes[id] = Node::Interior {
+            bounds: node_bounds,
+            left,
+            right,
+        };
         id
     }
 
-    pub fn intersect(&self, prims: &[Primitive], ray: &Ray, tmin: f64, mut tmax: f64) -> Option<Hit> {
+    pub fn intersect(
+        &self,
+        prims: &[Primitive],
+        ray: &Ray,
+        tmin: f64,
+        mut tmax: f64,
+    ) -> Option<Hit> {
         if self.nodes.is_empty() {
             return None;
         }
@@ -112,7 +153,10 @@ mod tests {
             .collect();
         let bvh = Bvh::build(&prims);
         for _ in 0..2000 {
-            let ray = Ray::new(Vec3::new(0.0, 0.0, 30.0), (rng.in_unit_sphere() - Vec3::new(0., 0., 2.)).normalized());
+            let ray = Ray::new(
+                Vec3::new(0.0, 0.0, 30.0),
+                (rng.in_unit_sphere() - Vec3::new(0., 0., 2.)).normalized(),
+            );
             let linear = prims
                 .iter()
                 .filter_map(|p| p.hit(&ray, 1e-4, f64::INFINITY))

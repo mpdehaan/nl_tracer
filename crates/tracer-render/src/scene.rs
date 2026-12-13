@@ -14,14 +14,22 @@ use crate::spectrum::Spectrum;
 pub enum Sky {
     Black,
     /// Blends horizon → zenith by the ray's elevation.
-    Gradient { horizon: Spectrum, zenith: Spectrum, intensity: f64 },
+    Gradient {
+        horizon: Spectrum,
+        zenith: Spectrum,
+        intensity: f64,
+    },
 }
 
 impl Sky {
     pub fn radiance(&self, dir: Vec3, l: f64) -> f64 {
         match self {
             Sky::Black => 0.0,
-            Sky::Gradient { horizon, zenith, intensity } => {
+            Sky::Gradient {
+                horizon,
+                zenith,
+                intensity,
+            } => {
                 let t = dir.normalized().y.clamp(0.0, 1.0).sqrt();
                 (horizon.eval(l) * (1.0 - t) + zenith.eval(l) * t) * intensity
             }
@@ -41,7 +49,14 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(camera: CameraSpec, sky: Sky) -> Self {
-        Self { camera, sky, materials: Vec::new(), bounded: Vec::new(), unbounded: Vec::new(), bvh: None }
+        Self {
+            camera,
+            sky,
+            materials: Vec::new(),
+            bounded: Vec::new(),
+            unbounded: Vec::new(),
+            bvh: None,
+        }
     }
 
     pub fn material(&mut self, m: Material) -> MaterialId {
@@ -50,7 +65,10 @@ impl Scene {
     }
 
     pub fn add(&mut self, shape: Shape, material: MaterialId) {
-        assert!(material < self.materials.len(), "unknown material id {material}");
+        assert!(
+            material < self.materials.len(),
+            "unknown material id {material}"
+        );
         let p = Primitive { shape, material };
         if p.shape.bounds().is_some() {
             self.bounded.push(p);
@@ -67,18 +85,37 @@ impl Scene {
         let center = triangles.iter().flatten().fold(Vec3::ZERO, |s, &p| s + p) / n;
         for &[a, b, c] in triangles {
             let normal = (b - a).cross(c - a);
-            let (b, c) = if normal.dot(a - center) < 0.0 { (c, b) } else { (b, c) };
+            let (b, c) = if normal.dot(a - center) < 0.0 {
+                (c, b)
+            } else {
+                (b, c)
+            };
             self.add(Shape::Triangle { a, b, c }, material);
         }
     }
 
     /// Triangular prism lying along the z axis, triangle base on `base_center.y`.
-    pub fn add_prism(&mut self, base_center: Vec3, width: f64, height: f64, depth: f64, material: MaterialId) {
+    pub fn add_prism(
+        &mut self,
+        base_center: Vec3,
+        width: f64,
+        height: f64,
+        depth: f64,
+        material: MaterialId,
+    ) {
         let hz = depth / 2.0;
         let hw = width / 2.0;
         let corner = |x: f64, y: f64, z: f64| base_center + Vec3::new(x, y, z);
-        let (l0, r0, t0) = (corner(-hw, 0.0, -hz), corner(hw, 0.0, -hz), corner(0.0, height, -hz));
-        let (l1, r1, t1) = (corner(-hw, 0.0, hz), corner(hw, 0.0, hz), corner(0.0, height, hz));
+        let (l0, r0, t0) = (
+            corner(-hw, 0.0, -hz),
+            corner(hw, 0.0, -hz),
+            corner(0.0, height, -hz),
+        );
+        let (l1, r1, t1) = (
+            corner(-hw, 0.0, hz),
+            corner(hw, 0.0, hz),
+            corner(0.0, height, hz),
+        );
         self.add_convex_mesh(
             &[
                 [l0, r0, t0],

@@ -1,0 +1,10 @@
+[package]
+name = "tracer-scene"
+description = "Scene files and the semantic scene graph between language and rendering"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+saphyr = "0.4"
+tracer-render = { path = "../tracer-render" }

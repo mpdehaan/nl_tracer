@@ -1,25 +1,27 @@
 //! `tracer`: command-line entry point.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
-use tracer_render::{RenderSettings, demo, output, render};
+use tracer_render::{RenderSettings, Scene, demo, output, render};
 
 const USAGE: &str = "\
-tracer: render scenes described in natural language (M0: built-in demo scenes)
+tracer: render scenes described in natural language
 
 USAGE:
-    tracer render [OPTIONS]
+    tracer render <scene.yml> [OPTIONS]    render a scene file and print the report
+    tracer render --demo <name> [OPTIONS]  render a built-in demo: showcase, blackbody
+    tracer explain <scene.yml>             show what was understood, without rendering
 
-OPTIONS:
-    --scene <name>     built-in scene: showcase, blackbody   [default: showcase]
-    --out <path>       PNG to write                          [default: out/<scene>.png]
-    --width <px>                                             [default: 960]
-    --height <px>                                            [default: 540]
-    --spp <n>          samples per pixel                     [default: 256]
-    --depth <n>        maximum bounces                       [default: 24]
-    --seed <n>         same seed, same image                 [default: 1]
-    --exposure <stops>                                       [default: 0]
+OPTIONS (override the file's render: section):
+    --out <path>        PNG to write              [default: out/<name>.png]
+    --width <px>
+    --height <px>
+    --spp <n>           samples per pixel
+    --depth <n>         maximum bounces
+    --seed <n>          same seed, same image
+    --exposure <stops>
+    --quiet             don't print the report
 ";
 
 fn main() -> ExitCode {
@@ -36,6 +38,7 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("render") => render_cmd(&args[1..]),
+        Some("explain") => explain_cmd(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
             Ok(())
@@ -45,43 +48,122 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn parse<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
-    value.parse().map_err(|_| format!("{flag}: can't read '{value}'"))
+    value
+        .parse()
+        .map_err(|_| format!("{flag}: can't read '{value}'"))
+}
+
+fn load_file(path: &Path) -> Result<(tracer_scene::World, tracer_scene::Report), String> {
+    let src =
+        std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    tracer_scene::load(&src).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn explain_cmd(args: &[String]) -> Result<(), String> {
+    let [file] = args else {
+        return Err("usage: tracer explain <scene.yml>".into());
+    };
+    let (world, mut report) = load_file(Path::new(file))?;
+    tracer_scene::compile(&world, &mut report);
+    println!("what I understood\n-----------------\n{}", world.describe());
+    if !world.prose.is_empty() {
+        println!("prose waiting for the language layer:");
+        for (at, text) in &world.prose {
+            println!("  {at}: {}", text.replace('\n', " "));
+        }
+        println!();
+    }
+    print!("report\n------\n{report}");
+    Ok(())
+}
+
+#[derive(Default)]
+struct Overrides {
+    width: Option<u32>,
+    height: Option<u32>,
+    spp: Option<u32>,
+    depth: Option<u32>,
+    seed: Option<u64>,
+    exposure: Option<f64>,
 }
 
 fn render_cmd(args: &[String]) -> Result<(), String> {
-    let mut settings = RenderSettings::default();
-    let mut scene_name = "showcase".to_string();
+    let mut file: Option<PathBuf> = None;
+    let mut demo_name: Option<String> = None;
     let mut out: Option<PathBuf> = None;
-    let mut exposure = 0.0;
+    let mut quiet = false;
+    let mut o = Overrides::default();
 
     let mut it = args.iter();
-    while let Some(flag) = it.next() {
-        let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
-        match flag.as_str() {
-            "--scene" => scene_name = value.clone(),
+    while let Some(arg) = it.next() {
+        if arg == "--quiet" {
+            quiet = true;
+            continue;
+        }
+        if !arg.starts_with("--") {
+            if file.replace(PathBuf::from(arg)).is_some() {
+                return Err("give one scene file".into());
+            }
+            continue;
+        }
+        let value = it.next().ok_or_else(|| format!("{arg} needs a value"))?;
+        match arg.as_str() {
+            "--demo" | "--scene" => demo_name = Some(value.clone()),
             "--out" => out = Some(PathBuf::from(value)),
-            "--width" => settings.width = parse(flag, value)?,
-            "--height" => settings.height = parse(flag, value)?,
-            "--spp" => settings.samples_per_pixel = parse(flag, value)?,
-            "--depth" => settings.max_depth = parse(flag, value)?,
-            "--seed" => settings.seed = parse(flag, value)?,
-            "--exposure" => exposure = parse(flag, value)?,
-            _ => return Err(format!("unknown option {flag}\n\n{USAGE}")),
+            "--width" => o.width = Some(parse(arg, value)?),
+            "--height" => o.height = Some(parse(arg, value)?),
+            "--spp" => o.spp = Some(parse(arg, value)?),
+            "--depth" => o.depth = Some(parse(arg, value)?),
+            "--seed" => o.seed = Some(parse(arg, value)?),
+            "--exposure" => o.exposure = Some(parse(arg, value)?),
+            _ => return Err(format!("unknown option {arg}\n\n{USAGE}")),
         }
     }
 
-    let mut scene = demo::by_name(&scene_name)
-        .ok_or_else(|| format!("no scene '{scene_name}'; available: {}", demo::NAMES.join(", ")))?;
-    scene.build();
+    let (name, scene, mut settings, mut exposure) = match (&file, &demo_name) {
+        (Some(path), None) => {
+            let (world, mut report) = load_file(path)?;
+            let compiled = tracer_scene::compile(&world, &mut report);
+            if report.has_errors() || !quiet {
+                print!("{report}");
+            }
+            if report.has_errors() {
+                return Err(format!("{} has errors; nothing rendered", path.display()));
+            }
+            let name = path
+                .file_stem()
+                .map_or("scene".into(), |s| s.to_string_lossy().into_owned());
+            (name, compiled.scene, compiled.settings, compiled.exposure)
+        }
+        (None, Some(d)) => {
+            let mut scene: Scene = demo::by_name(d)
+                .ok_or_else(|| format!("no demo '{d}'; available: {}", demo::NAMES.join(", ")))?;
+            scene.build();
+            let settings = RenderSettings {
+                samples_per_pixel: 256,
+                ..RenderSettings::default()
+            };
+            (d.clone(), scene, settings, 0.0)
+        }
+        (None, None) => return Err(format!("give a scene file or --demo <name>\n\n{USAGE}")),
+        (Some(_), Some(_)) => return Err("give a scene file or --demo, not both".into()),
+    };
+    settings.width = o.width.unwrap_or(settings.width);
+    settings.height = o.height.unwrap_or(settings.height);
+    settings.samples_per_pixel = o.spp.unwrap_or(settings.samples_per_pixel);
+    settings.max_depth = o.depth.unwrap_or(settings.max_depth);
+    settings.seed = o.seed.unwrap_or(settings.seed);
+    exposure = o.exposure.unwrap_or(exposure);
 
-    let out = out.unwrap_or_else(|| PathBuf::from(format!("out/{scene_name}.png")));
+    let out = out.unwrap_or_else(|| PathBuf::from(format!("out/{name}.png")));
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     }
 
     let start = Instant::now();
     let image = render(&scene, &settings);
-    output::write_png(&image, &out, exposure).map_err(|e| format!("writing {}: {e}", out.display()))?;
+    output::write_png(&image, &out, exposure)
+        .map_err(|e| format!("writing {}: {e}", out.display()))?;
     println!(
         "wrote {} ({}x{}, {} spp, {} primitives) in {:.1}s",
         out.display(),

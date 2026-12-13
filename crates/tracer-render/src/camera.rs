@@ -41,7 +41,9 @@ impl Default for CameraSpec {
 impl CameraSpec {
     /// Horizontal field of view in degrees.
     pub fn horizontal_fov_deg(&self) -> f64 {
-        2.0 * (SENSOR_WIDTH_MM / (2.0 * self.focal_length_mm)).atan().to_degrees()
+        2.0 * (SENSOR_WIDTH_MM / (2.0 * self.focal_length_mm))
+            .atan()
+            .to_degrees()
     }
 }
 
@@ -66,14 +68,26 @@ impl Camera {
         let u = u0 * cr + v0 * sr;
         let v = v0 * cr - u0 * sr;
 
-        let focus = spec.focus_distance.unwrap_or_else(|| (spec.look_at - spec.position).length());
+        let focus = spec
+            .focus_distance
+            .unwrap_or_else(|| (spec.look_at - spec.position).length());
         let half_w = (spec.horizontal_fov_deg().to_radians() / 2.0).tan() * focus;
         let half_h = half_w / aspect;
         let horizontal = u * (2.0 * half_w);
         let vertical = v * (2.0 * half_h);
         let corner = spec.position - w * focus - horizontal * 0.5 - vertical * 0.5;
-        let lens_radius = spec.f_stop.map_or(0.0, |f| spec.focal_length_mm * 1e-3 / f / 2.0);
-        Self { origin: spec.position, corner, horizontal, vertical, u, v, lens_radius }
+        let lens_radius = spec
+            .f_stop
+            .map_or(0.0, |f| spec.focal_length_mm * 1e-3 / f / 2.0);
+        Self {
+            origin: spec.position,
+            corner,
+            horizontal,
+            vertical,
+            u,
+            v,
+            lens_radius,
+        }
     }
 
     /// `s` runs left→right and `t` bottom→top, both in [0, 1].
@@ -101,7 +115,10 @@ mod tests {
 
     #[test]
     fn center_ray_hits_look_at() {
-        let spec = CameraSpec { f_stop: Some(1.4), ..CameraSpec::default() };
+        let spec = CameraSpec {
+            f_stop: Some(1.4),
+            ..CameraSpec::default()
+        };
         let cam = Camera::new(&spec, 1.5);
         let mut rng = Rng::new(0, 0);
         for _ in 0..100 {

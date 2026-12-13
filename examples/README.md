@@ -26,3 +26,4 @@ M1–M3 make the first ones work, and the later ones drive later milestones.
 | 15_snowy_forest_sunset.yml | tree species, snow, sunset sky, moon |
 | 16_garden.yml | flowers, foliage, sun, mixed structured and prose |
 | 17_camera_language.yml | focal length, aperture, focus target, framing |
+| 18_structured_table.yml | M1: fully structured objects, units, camera, report |

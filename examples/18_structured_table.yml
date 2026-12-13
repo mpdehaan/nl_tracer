@@ -1,0 +1,39 @@
+# Fully structured: the form the language layer will eventually produce.
+# Lengths take units ("2 ft", "30cm"); bare numbers are meters.
+# `at: [x, z]` (two numbers) means "resting on the ground there".
+objects:
+  - name: crystal ball
+    is: a large clear flint glass sphere
+    at: [0, 0]
+    diameter: 1.2
+  - name: gold ball
+    is: a polished gold sphere
+    at: [-1.6, -0.6]
+  - name: red ball
+    is: a glossy red sphere
+    at: [1.6, -0.6]
+  - name: plinth
+    is: a dark blue matte box
+    at: [0, -2.4]
+    size: [1.4, 1.6, 1.0]
+  - name: lamp
+    is: a small warm glowing orb
+    at: [-0.9, 1.3]
+    glow: 8
+  - name: prism
+    is: a flint glass prism
+    at: [1.0, 1.4]
+    size: [2 ft, 1.5 ft, 2 ft]
+  - a weathered teak bench
+ground: a light gray checkered floor
+sky: clear
+camera:
+  position: [0, 1.5, 6.5]
+  look_at: crystal ball
+  lens: 35mm
+  f_stop: f/2.8
+  focus: crystal ball
+render:
+  width: 960
+  height: 540
+  quality: preview

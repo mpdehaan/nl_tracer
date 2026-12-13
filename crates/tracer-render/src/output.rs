@@ -12,7 +12,11 @@ fn aces(x: f64) -> f64 {
 }
 
 fn srgb_encode(c: f64) -> f64 {
-    if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+    if c <= 0.003_130_8 {
+        12.92 * c
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 /// Linear RGB → display sRGB bytes. `exposure` is in stops.
@@ -23,8 +27,16 @@ pub fn tonemap(rgb: Vec3, exposure: f64) -> [u8; 3] {
 }
 
 pub fn write_png(image: &Image, path: &Path, exposure: f64) -> io::Result<()> {
-    let data: Vec<u8> = image.pixels.iter().flat_map(|&p| tonemap(p, exposure)).collect();
-    let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), image.width, image.height);
+    let data: Vec<u8> = image
+        .pixels
+        .iter()
+        .flat_map(|&p| tonemap(p, exposure))
+        .collect();
+    let mut encoder = png::Encoder::new(
+        BufWriter::new(File::create(path)?),
+        image.width,
+        image.height,
+    );
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().map_err(io::Error::other)?;

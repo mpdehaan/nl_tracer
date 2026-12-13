@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/tracer-render", "crates/tracer-cli"]
+members = ["crates/tracer-render", "crates/tracer-scene", "crates/tracer-cli"]
 
 [workspace.package]
 edition = "2024"

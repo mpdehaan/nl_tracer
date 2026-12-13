@@ -12,15 +12,24 @@ pub struct Aabb {
 
 impl Aabb {
     pub fn empty() -> Self {
-        Self { min: Vec3::splat(f64::INFINITY), max: Vec3::splat(f64::NEG_INFINITY) }
+        Self {
+            min: Vec3::splat(f64::INFINITY),
+            max: Vec3::splat(f64::NEG_INFINITY),
+        }
     }
 
     pub fn union(&self, o: &Aabb) -> Aabb {
-        Aabb { min: self.min.min(o.min), max: self.max.max(o.max) }
+        Aabb {
+            min: self.min.min(o.min),
+            max: self.max.max(o.max),
+        }
     }
 
     pub fn grow(&self, p: Vec3) -> Aabb {
-        Aabb { min: self.min.min(p), max: self.max.max(p) }
+        Aabb {
+            min: self.min.min(p),
+            max: self.max.max(p),
+        }
     }
 
     pub fn centroid(&self) -> Vec3 {
@@ -55,13 +64,26 @@ impl Aabb {
 
 #[derive(Clone, Debug)]
 pub enum Shape {
-    Sphere { center: Vec3, radius: f64 },
+    Sphere {
+        center: Vec3,
+        radius: f64,
+    },
     /// Axis-aligned box. Rotated boxes arrive with transforms in M4.
-    Cuboid { min: Vec3, max: Vec3 },
+    Cuboid {
+        min: Vec3,
+        max: Vec3,
+    },
     /// Counter-clockwise winding (seen from outside) gives the outward normal.
-    Triangle { a: Vec3, b: Vec3, c: Vec3 },
+    Triangle {
+        a: Vec3,
+        b: Vec3,
+        c: Vec3,
+    },
     /// Infinite plane; kept outside the BVH.
-    Plane { point: Vec3, normal: Vec3 },
+    Plane {
+        point: Vec3,
+        normal: Vec3,
+    },
 }
 
 impl Shape {
@@ -74,7 +96,10 @@ impl Shape {
             Shape::Cuboid { min, max } => Some(Aabb { min, max }),
             Shape::Triangle { a, b, c } => {
                 let pad = Vec3::splat(1e-6);
-                Some(Aabb { min: a.min(b).min(c) - pad, max: a.max(b).max(c) + pad })
+                Some(Aabb {
+                    min: a.min(b).min(c) - pad,
+                    max: a.max(b).max(c) + pad,
+                })
             }
             Shape::Plane { .. } => None,
         }
@@ -214,23 +239,40 @@ mod tests {
 
     #[test]
     fn sphere_outside_and_inside() {
-        let s = Shape::Sphere { center: Vec3::ZERO, radius: 1.0 };
-        let (t, n) = s.intersect(&ray([0., 0., 5.], [0., 0., -1.]), 1e-4, f64::INFINITY).unwrap();
+        let s = Shape::Sphere {
+            center: Vec3::ZERO,
+            radius: 1.0,
+        };
+        let (t, n) = s
+            .intersect(&ray([0., 0., 5.], [0., 0., -1.]), 1e-4, f64::INFINITY)
+            .unwrap();
         assert!((t - 4.0).abs() < 1e-9 && (n.z - 1.0).abs() < 1e-9);
-        let (t, n) = s.intersect(&ray([0., 0., 0.], [1., 0., 0.]), 1e-4, f64::INFINITY).unwrap();
+        let (t, n) = s
+            .intersect(&ray([0., 0., 0.], [1., 0., 0.]), 1e-4, f64::INFINITY)
+            .unwrap();
         assert!((t - 1.0).abs() < 1e-9 && (n.x - 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn cuboid_normals_are_outward() {
-        let b = Shape::Cuboid { min: Vec3::splat(-1.0), max: Vec3::splat(1.0) };
-        let (t, n) = b.intersect(&ray([0., 5., 0.], [0., -1., 0.]), 1e-4, f64::INFINITY).unwrap();
+        let b = Shape::Cuboid {
+            min: Vec3::splat(-1.0),
+            max: Vec3::splat(1.0),
+        };
+        let (t, n) = b
+            .intersect(&ray([0., 5., 0.], [0., -1., 0.]), 1e-4, f64::INFINITY)
+            .unwrap();
         assert!((t - 4.0).abs() < 1e-9);
         assert_eq!(n, Vec3::new(0., 1., 0.));
-        let (t, n) = b.intersect(&ray([0., 0., 0.], [0., 0., -1.]), 1e-4, f64::INFINITY).unwrap();
+        let (t, n) = b
+            .intersect(&ray([0., 0., 0.], [0., 0., -1.]), 1e-4, f64::INFINITY)
+            .unwrap();
         assert!((t - 1.0).abs() < 1e-9);
         assert_eq!(n, Vec3::new(0., 0., -1.));
-        assert!(b.intersect(&ray([5., 5., 5.], [1., 0., 0.]), 1e-4, f64::INFINITY).is_none());
+        assert!(
+            b.intersect(&ray([5., 5., 5.], [1., 0., 0.]), 1e-4, f64::INFINITY)
+                .is_none()
+        );
     }
 
     #[test]
@@ -240,15 +282,28 @@ mod tests {
             b: Vec3::new(1., 0., 0.),
             c: Vec3::new(0., 1., 0.),
         };
-        let (t, n) = tri.intersect(&ray([0.2, 0.2, 1.], [0., 0., -1.]), 1e-4, 10.0).unwrap();
+        let (t, n) = tri
+            .intersect(&ray([0.2, 0.2, 1.], [0., 0., -1.]), 1e-4, 10.0)
+            .unwrap();
         assert!((t - 1.0).abs() < 1e-9 && (n.z - 1.0).abs() < 1e-9);
-        assert!(tri.intersect(&ray([0.9, 0.9, 1.], [0., 0., -1.]), 1e-4, 10.0).is_none());
+        assert!(
+            tri.intersect(&ray([0.9, 0.9, 1.], [0., 0., -1.]), 1e-4, 10.0)
+                .is_none()
+        );
     }
 
     #[test]
     fn hit_normal_faces_the_ray() {
-        let p = Primitive { shape: Shape::Sphere { center: Vec3::ZERO, radius: 1.0 }, material: 0 };
-        let h = p.hit(&ray([0., 0., 0.], [0., 1., 0.]), 1e-4, f64::INFINITY).unwrap();
+        let p = Primitive {
+            shape: Shape::Sphere {
+                center: Vec3::ZERO,
+                radius: 1.0,
+            },
+            material: 0,
+        };
+        let h = p
+            .hit(&ray([0., 0., 0.], [0., 1., 0.]), 1e-4, f64::INFINITY)
+            .unwrap();
         assert!(!h.front_face);
         assert!(h.normal.y < 0.0);
     }

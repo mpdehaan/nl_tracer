@@ -13,7 +13,11 @@ use crate::spectrum::{Ior, Spectrum};
 pub enum Texture {
     Solid(Spectrum),
     /// 3D checkerboard with cells `scale` meters across.
-    Checker { a: Spectrum, b: Spectrum, scale: f64 },
+    Checker {
+        a: Spectrum,
+        b: Spectrum,
+        scale: f64,
+    },
 }
 
 impl Texture {
@@ -24,7 +28,11 @@ impl Texture {
                 // Nudge so surfaces lying exactly on a cell boundary don't flicker.
                 let q = (p + Vec3::splat(1e-4)) / *scale;
                 let cell = q.x.floor() as i64 + q.y.floor() as i64 + q.z.floor() as i64;
-                if cell.rem_euclid(2) == 0 { a.eval(l) } else { b.eval(l) }
+                if cell.rem_euclid(2) == 0 {
+                    a.eval(l)
+                } else {
+                    b.eval(l)
+                }
             }
         }
     }
@@ -38,14 +46,29 @@ impl From<Spectrum> for Texture {
 
 #[derive(Clone, Debug)]
 pub enum Material {
-    Diffuse { albedo: Texture },
-    Metal { albedo: Spectrum, roughness: f64 },
+    Diffuse {
+        albedo: Texture,
+    },
+    Metal {
+        albedo: Spectrum,
+        roughness: f64,
+    },
     /// Clear, smooth, refractive. `tint` multiplies each transmission and reflection.
-    Dielectric { ior: Ior, tint: Spectrum },
+    Dielectric {
+        ior: Ior,
+        tint: Spectrum,
+    },
     /// Diffuse base under a glossy clear coat: paint, plastic, varnish.
-    Plastic { albedo: Spectrum, ior: f64, roughness: f64 },
+    Plastic {
+        albedo: Spectrum,
+        ior: f64,
+        roughness: f64,
+    },
     /// Light source. Emits on both sides and does not scatter.
-    Emissive { emission: Spectrum, intensity: f64 },
+    Emissive {
+        emission: Spectrum,
+        intensity: f64,
+    },
 }
 
 pub struct Scatter {
@@ -66,7 +89,10 @@ fn fuzzy_reflect(d: Vec3, n: Vec3, roughness: f64, rng: &mut Rng) -> Option<Vec3
 impl Material {
     pub fn emitted(&self, l: f64) -> f64 {
         match self {
-            Material::Emissive { emission, intensity } => emission.eval(l) * intensity,
+            Material::Emissive {
+                emission,
+                intensity,
+            } => emission.eval(l) * intensity,
             _ => 0.0,
         }
     }
@@ -75,11 +101,15 @@ impl Material {
         let d = ray_dir.normalized();
         let n = hit.normal;
         match self {
-            Material::Diffuse { albedo } => {
-                Some(Scatter { dir: rng.cosine_hemisphere(n), weight: albedo.eval(hit.point, l) })
-            }
+            Material::Diffuse { albedo } => Some(Scatter {
+                dir: rng.cosine_hemisphere(n),
+                weight: albedo.eval(hit.point, l),
+            }),
             Material::Metal { albedo, roughness } => {
-                fuzzy_reflect(d, n, *roughness, rng).map(|dir| Scatter { dir, weight: albedo.eval(l) })
+                fuzzy_reflect(d, n, *roughness, rng).map(|dir| Scatter {
+                    dir,
+                    weight: albedo.eval(l),
+                })
             }
             Material::Dielectric { ior, tint } => {
                 let n_l = ior.at(l);
@@ -91,14 +121,24 @@ impl Material {
                 } else {
                     refract(d, n, eta)
                 };
-                Some(Scatter { dir, weight: tint.eval(l) })
+                Some(Scatter {
+                    dir,
+                    weight: tint.eval(l),
+                })
             }
-            Material::Plastic { albedo, ior, roughness } => {
+            Material::Plastic {
+                albedo,
+                ior,
+                roughness,
+            } => {
                 let cos = (-d).dot(n).clamp(0.0, 1.0);
                 if rng.f64() < schlick(cos, 1.0 / ior) {
                     fuzzy_reflect(d, n, *roughness, rng).map(|dir| Scatter { dir, weight: 1.0 })
                 } else {
-                    Some(Scatter { dir: rng.cosine_hemisphere(n), weight: albedo.eval(l) })
+                    Some(Scatter {
+                        dir: rng.cosine_hemisphere(n),
+                        weight: albedo.eval(l),
+                    })
                 }
             }
             Material::Emissive { .. } => None,
