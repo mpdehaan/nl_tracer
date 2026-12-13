@@ -457,8 +457,11 @@ mod tests {
 
     #[test]
     fn compiles_and_frames() {
-        let (w, mut r) =
-            load("objects: [red sphere, blue cube]\nsky: none\nground: none\n").unwrap();
+        let (w, mut r) = load(
+            "objects: [red sphere, blue cube]\nsky: none\nground: none\n",
+            None,
+        )
+        .unwrap();
         let c = compile(&w, &mut r);
         assert_eq!(c.scene.primitive_count(), 2);
         assert!(c.scene.camera.position.z > 1.0);
@@ -467,7 +470,7 @@ mod tests {
 
     #[test]
     fn unknown_camera_target_is_reported() {
-        let (w, mut r) = load("objects: [red sphere]\ncamera:\n  look_at: teapot\n").unwrap();
+        let (w, mut r) = load("objects: [red sphere]\ncamera:\n  look_at: teapot\n", None).unwrap();
         compile(&w, &mut r);
         assert!(r.of(Kind::Unknown).any(|e| e.message.contains("teapot")));
     }
@@ -481,6 +484,7 @@ mod tests {
              - a hypercube\n\
              - { group: [cylinder, cone] }\n\
              - { difference: [sphere, { is: sphere, diameter: 0.9 }] }\n",
+            None,
         )
         .unwrap();
         let c = compile(&w, &mut r);

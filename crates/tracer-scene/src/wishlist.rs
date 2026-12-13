@@ -191,9 +191,16 @@ mod tests {
 
     #[test]
     fn gathers_and_counts_across_files() {
-        let (a, ra) =
-            load("objects: [a weathered teak bench, a teak table]\nscene: a boy waves\n").unwrap();
-        let (b, rb) = load("objects:\n  - name: x\n    is: sphere\n    sparkle: 3\n").unwrap();
+        let (a, ra) = load(
+            "objects: [a weathered teak bench, a teak table]\nscene: a boy waves\n",
+            None,
+        )
+        .unwrap();
+        let (b, rb) = load(
+            "objects:\n  - name: x\n    is: sphere\n    sparkle: 3\n",
+            None,
+        )
+        .unwrap();
         let text = wishlist(&[
             FileResult {
                 name: "a.yml",
@@ -219,7 +226,11 @@ mod tests {
 
     #[test]
     fn nothing_to_ask_for() {
-        let (w, r) = load("objects: [red sphere]\nsky: clear\nground: matte green\n").unwrap();
+        let (w, r) = load(
+            "objects: [red sphere]\nsky: clear\nground: matte green\n",
+            None,
+        )
+        .unwrap();
         let text = wishlist(&[FileResult {
             name: "ok.yml",
             report: &r,

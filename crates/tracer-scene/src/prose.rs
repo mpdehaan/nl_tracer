@@ -27,6 +27,40 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use words::Token;
 
+/// How hard reading tries when words are vague or something is missing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Understanding {
+    /// Only what is said; the rest is reported as not understood.
+    #[default]
+    Strict,
+    /// Guesses what was meant ("a grid" is 5 by 5); each guess is reported.
+    BestEffort,
+}
+
+impl Understanding {
+    const WORDS: [(Understanding, &'static str); 2] = [
+        (Understanding::Strict, "strict"),
+        (Understanding::BestEffort, "best-effort"),
+    ];
+
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::WORDS
+            .iter()
+            .find(|(_, w)| *w == word)
+            .map(|(u, _)| *u)
+    }
+
+    pub fn label(self) -> &'static str {
+        Self::WORDS
+            .iter()
+            .find(|(u, _)| *u == self)
+            .map_or("", |(_, w)| w)
+    }
+}
+
+/// The grid guessed when no count is given (an odd count, so it has a middle).
+const GUESSED_GRID: (usize, usize) = (5, 5);
+
 /// What prose said, as descriptions for the ordinary readers.
 #[derive(Debug, Default)]
 pub struct Reading {
@@ -240,6 +274,7 @@ struct Camera {
 
 struct Reader<'r> {
     drafts: Vec<Draft>,
+    understanding: Understanding,
     camera: Option<Camera>,
     ground: Vec<String>,
     /// The last thing named, for "it".
@@ -249,7 +284,7 @@ struct Reader<'r> {
 }
 
 /// Reads the prose `text` found at `at` (such as `scene`).
-pub fn read(at: &str, text: &str, r: &mut Report) -> Reading {
+pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) -> Reading {
     let (sentences, corrections) = words::sentences(text, &is_known, &is_word);
     for (written, read_as) in corrections {
         r.push(
@@ -260,6 +295,7 @@ pub fn read(at: &str, text: &str, r: &mut Report) -> Reading {
     }
     let mut reader = Reader {
         drafts: Vec::new(),
+        understanding,
         camera: None,
         ground: Vec::new(),
         focus: None,
@@ -696,6 +732,7 @@ impl Reader<'_> {
             camera,
             ground,
             unread,
+            understanding,
             r,
             ..
         } = self;
@@ -703,7 +740,7 @@ impl Reader<'_> {
         let objects = drafts
             .iter()
             .zip(&names)
-            .filter_map(|(d, name)| draft_node(d, name, r))
+            .filter_map(|(d, name)| draft_node(d, name, understanding, r))
             .collect();
         let camera = camera.map(|c| {
             let mut fields = Vec::new();
@@ -770,7 +807,12 @@ fn at(p: &Place) -> Node {
 }
 
 /// A draft as the fields `objects:` takes; `None`, reported, when it can't be.
-fn draft_node(d: &Draft, name: &str, r: &mut Report) -> Option<(String, Node)> {
+fn draft_node(
+    d: &Draft,
+    name: &str,
+    understanding: Understanding,
+    r: &mut Report,
+) -> Option<(String, Node)> {
     let description = d
         .words
         .iter()
@@ -789,6 +831,18 @@ fn draft_node(d: &Draft, name: &str, r: &mut Report) -> Option<(String, Node)> {
         let side = (n as f64).sqrt().round() as usize;
         (side * side == n).then_some((side, side))
     });
+    let shape = match shape {
+        None if understanding == Understanding::BestEffort => {
+            let (rows, columns) = GUESSED_GRID;
+            r.push(
+                Kind::Invented,
+                &d.path,
+                format!("a {rows} by {columns} grid (guessed; no count was given)"),
+            );
+            Some(GUESSED_GRID)
+        }
+        shape => shape,
+    };
     let Some((rows, columns)) = shape else {
         r.push(
             Kind::Unknown,
@@ -968,7 +1022,7 @@ mod tests {
 
     fn read_text(text: &str) -> (Reading, Report) {
         let mut r = Report::default();
-        (read("scene", text, &mut r), r)
+        (read("scene", text, Understanding::Strict, &mut r), r)
     }
 
     fn num(n: f64) -> Node {

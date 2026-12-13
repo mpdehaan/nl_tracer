@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 use tracer_render::{RenderSettings, Scene, demo, output, render};
+use tracer_scene::Understanding;
 
 const USAGE: &str = "\
 tracer: render scenes described in natural language
@@ -13,7 +14,8 @@ tracer: render scenes described in natural language
 USAGE:
     tracer render <scene.yml> [OPTIONS]    render a scene file and print the report
     tracer render --demo <name> [OPTIONS]  render a built-in demo: showcase, blackbody
-    tracer explain <scene.yml>             show what was understood, without rendering
+    tracer explain <scene.yml> [--best-effort]
+                                           show what was understood, without rendering
     tracer wishlist <scene.yml>... [--out <file.md>]
                                            list what wasn't understood across scenes, as an
                                            enhancement request for a person or for Claude
@@ -29,6 +31,8 @@ OPTIONS (override the file's render: section):
     --clamp <value>     cap indirect light per sample to cut fireflies (0 = off)
     --no-denoise        skip the edge-preserving noise filter (on by default)
     --quiet             don't print the report
+    --best-effort       guess what vague words mean (\"a grid\" is 5 by 5) and report
+                        each guess, instead of only reporting them
 ";
 
 fn main() -> ExitCode {
@@ -61,17 +65,25 @@ fn parse<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
         .map_err(|_| format!("{flag}: can't read '{value}'"))
 }
 
-fn load_file(path: &Path) -> Result<(tracer_scene::World, tracer_scene::Report), String> {
+fn load_file(
+    path: &Path,
+    understanding: Option<Understanding>,
+) -> Result<(tracer_scene::World, tracer_scene::Report), String> {
     let src =
         std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    tracer_scene::load(&src).map_err(|e| format!("{}: {e}", path.display()))
+    tracer_scene::load(&src, understanding).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn explain_cmd(args: &[String]) -> Result<(), String> {
-    let [file] = args else {
-        return Err("usage: tracer explain <scene.yml>".into());
+    let best_effort = args.iter().any(|a| a == "--best-effort");
+    let files: Vec<&String> = args.iter().filter(|a| *a != "--best-effort").collect();
+    let [file] = files.as_slice() else {
+        return Err("usage: tracer explain <scene.yml> [--best-effort]".into());
     };
-    let (world, mut report) = load_file(Path::new(file))?;
+    let (world, mut report) = load_file(
+        Path::new(file),
+        best_effort.then_some(Understanding::BestEffort),
+    )?;
     tracer_scene::compile(&world, &mut report);
     println!("what I understood\n-----------------\n{}", world.describe());
     if !world.read_from_prose.is_empty() {
@@ -107,7 +119,7 @@ fn wishlist_cmd(args: &[String]) -> Result<(), String> {
     }
     let mut loaded = Vec::new();
     for path in &files {
-        let (world, mut report) = load_file(path)?;
+        let (world, mut report) = load_file(path, None)?;
         tracer_scene::compile(&world, &mut report);
         let name = path
             .file_name()
@@ -150,12 +162,17 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
     let mut demo_name: Option<String> = None;
     let mut out: Option<PathBuf> = None;
     let mut quiet = false;
+    let mut understanding = None;
     let mut o = Overrides::default();
 
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         if arg == "--quiet" {
             quiet = true;
+            continue;
+        }
+        if arg == "--best-effort" {
+            understanding = Some(Understanding::BestEffort);
             continue;
         }
         if arg == "--no-denoise" || arg == "--denoise" {
@@ -185,7 +202,7 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
 
     let (name, scene, mut settings, mut exposure) = match (&file, &demo_name) {
         (Some(path), None) => {
-            let (world, mut report) = load_file(path)?;
+            let (world, mut report) = load_file(path, understanding)?;
             let compiled = tracer_scene::compile(&world, &mut report);
             if report.has_errors() || !quiet {
                 print!("{report}");

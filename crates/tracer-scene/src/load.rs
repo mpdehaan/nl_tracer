@@ -6,6 +6,8 @@ use crate::color;
 use crate::font;
 use crate::node::{self, Node};
 use crate::phrase::{self, BuildWord, Definitions, Phrase, ShapeWord};
+use crate::prose::{self, Understanding};
+use crate::repeat;
 use crate::report::{Kind, Report};
 use crate::solids::Solid;
 use crate::units;
@@ -13,7 +15,6 @@ use crate::world::{
     CameraDesc, CombineOp, Construction, Edges, Entity, Focus, Form, Ground, Orientation, Sky,
     Target, World,
 };
-use crate::{prose, repeat};
 use tracer_render::{Ior, Vec3};
 
 const SECTIONS: &[&str] = &[
@@ -140,7 +141,9 @@ fn unknown_word(word: &str, candidates: &[&str]) -> String {
     }
 }
 
-pub fn load(src: &str) -> Result<(World, Report), String> {
+/// Reads a scene file. `understanding` (from the command line) wins over the
+/// file's `render: { understanding: … }`.
+pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, Report), String> {
     let root = node::parse(src)?;
     let mut w = World::default();
     let mut r = Report::default();
@@ -167,13 +170,24 @@ pub fn load(src: &str) -> Result<(World, Report), String> {
         .map(|(_, v)| read_definitions(v, &mut r))
         .unwrap_or_default();
 
+    // How prose is read, before any prose is read.
+    let understanding = understanding.unwrap_or_else(|| {
+        entries
+            .iter()
+            .find(|(k, _)| k == "render")
+            .and_then(|(_, v)| v.get("understanding"))
+            .and_then(Node::as_str)
+            .and_then(Understanding::from_word)
+            .unwrap_or_default()
+    });
+
     let mut objects = Vec::new();
     let mut said = prose::Reading::default();
     let (mut ground_given, mut sky_given, mut camera_given) = (false, false, false);
     for (key, value) in entries {
         match key.as_str() {
             "define" => {}
-            "scene" | "details" => read_prose(key, value, &mut said, &mut r),
+            "scene" | "details" => read_prose(key, value, understanding, &mut said, &mut r),
             "objects" => objects = read_objects(value, "objects", &defs, &mut r, 0),
             "camera" => {
                 w.camera = read_camera(value, &mut w, &mut r);
@@ -262,9 +276,15 @@ pub fn load(src: &str) -> Result<(World, Report), String> {
     Ok((w, r))
 }
 
-fn read_prose(key: &str, value: &Node, said: &mut prose::Reading, r: &mut Report) {
+fn read_prose(
+    key: &str,
+    value: &Node,
+    understanding: Understanding,
+    said: &mut prose::Reading,
+    r: &mut Report,
+) {
     let mut add = |at: String, text: &str, r: &mut Report| {
-        let reading = prose::read(&at, text, r);
+        let reading = prose::read(&at, text, understanding, r);
         said.objects.extend(reading.objects);
         said.unread.extend(reading.unread);
         if reading.camera.is_some() {
@@ -1730,6 +1750,7 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
         "variation",
         "clamp",
         "denoise",
+        "understanding",
     ];
     let o = &mut w.output;
     for (key, v) in entries {
@@ -1746,6 +1767,12 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
             }
             "exposure" => num.map_or_else(&mut need_number, |n| o.exposure = n),
             "clamp" | "firefly_clamp" => num.map_or_else(&mut need_number, |n| o.clamp = n.max(0.0)),
+            // Used before prose is read (see `load`); here it is only checked.
+            "understanding" => {
+                if v.as_str().and_then(Understanding::from_word).is_none() {
+                    r.push(Kind::Unknown, &here, "known: strict, best-effort");
+                }
+            }
             "denoise" => match v {
                 Node::Bool(b) => o.denoise = *b,
                 _ => r.push(Kind::Error, &here, "expected true or false"),
@@ -1804,7 +1831,7 @@ mod tests {
              - name: ball\n  is: a polished gold sphere\n  at: [0, 1, 0]\n  diameter: 2 ft\n\
              - name: lamp\n  is: warm glowing orb\n  at: [1, 0.5]\n  radius: 10cm\n\
              camera:\n  position: [0, 1, 5]\n  look_at: ball\n  lens: 85mm\n  f_stop: f/2\n  focus: ball\n",
-        )
+        None)
         .unwrap();
         assert!(!r.has_errors(), "{r}");
         let ball = w.entity("BALL").unwrap();
@@ -1836,7 +1863,7 @@ mod tests {
             "scene: A boy opens a mailbox.\n\
              wibble: 3\n\
              objects:\n  - a weathered teak bench\n  - name: thing\n    sparkle: lots\n    colr: red\n",
-        )
+        None)
         .unwrap();
         assert_eq!(w.prose.len(), 1);
         let unknown = kinds(&r, Kind::Unknown);
@@ -1867,7 +1894,7 @@ mod tests {
 
     #[test]
     fn unplaced_objects_form_a_row() {
-        let (w, _) = load("objects: [red sphere, blue cube, green sphere]\n").unwrap();
+        let (w, _) = load("objects: [red sphere, blue cube, green sphere]\n", None).unwrap();
         let xs: Vec<f64> = w.entities.iter().map(|e| e.center.x).collect();
         assert!(xs[0] < xs[1] && xs[1] < xs[2]);
         assert!((xs[0] + xs[2]).abs() < 1e-9);
@@ -1876,8 +1903,11 @@ mod tests {
 
     #[test]
     fn errors_point_at_the_field() {
-        let (_, r) =
-            load("objects:\n  - is: sphere\n    at: [1, 2, 3, 4]\n    radius: 3 cubits\n").unwrap();
+        let (_, r) = load(
+            "objects:\n  - is: sphere\n    at: [1, 2, 3, 4]\n    radius: 3 cubits\n",
+            None,
+        )
+        .unwrap();
         let errors = kinds(&r, Kind::Error);
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors[0].starts_with("objects[0].at:"));
@@ -1891,7 +1921,7 @@ mod tests {
              - name: a\n  is: box\n  rotate: {yaw: 30, pitch: -10}\n  scale: [1, 2, 1]\n  at: [0, 0]\n\
              - name: b\n  is: cube\n  rotate: [0, 45, 0]\n  facing: camera\n\
              - name: c\n  is: a cone upside down\n",
-        )
+        None)
         .unwrap();
         assert!(!r.has_errors(), "{r}");
         let a = w.entity("a").unwrap();
@@ -1919,7 +1949,11 @@ mod tests {
 
     #[test]
     fn scaled_objects_rest_on_the_ground() {
-        let (w, _) = load("objects:\n  - is: box\n    scale: [1, 2, 1]\n    at: [0, 0]\n").unwrap();
+        let (w, _) = load(
+            "objects:\n  - is: box\n    scale: [1, 2, 1]\n    at: [0, 0]\n",
+            None,
+        )
+        .unwrap();
         assert!((w.entities[0].center.y - 1.0).abs() < 1e-9);
     }
 
@@ -1932,7 +1966,7 @@ mod tests {
              - name: h\n  is: a glowing hypercube\n\
              - name: p\n  is: a hexagonal pyramid\n  sides: 6\n\
              - name: s\n  is: a wireframe sphere\n",
-        )
+        None)
         .unwrap();
         let cube = w.entity("neon cube").unwrap();
         assert_eq!(cube.construction, Construction::Hollow { thickness: 0.01 });
@@ -1963,7 +1997,7 @@ mod tests {
              objects:\n\
              - name: bowl\n  is: glazed blue ceramic\n  difference:\n    - sphere\n    - { is: sphere, diameter: 0.9, at: [0, 0.05, 0] }\n\
              - name: left stool\n  is: a stool\n  at: [-2, 0]\n",
-        )
+        None)
         .unwrap();
         assert!(!r.has_errors(), "{r}");
         let bowl = w.entity("bowl").unwrap();
@@ -1983,9 +2017,11 @@ mod tests {
 
     #[test]
     fn flooded_ground_and_water_words() {
-        let (w, r) =
-            load("ground:\n  color: gray\n  flooded: { depth: 1 ft, is: choppy murky water }\n")
-                .unwrap();
+        let (w, r) = load(
+            "ground:\n  color: gray\n  flooded: { depth: 1 ft, is: choppy murky water }\n",
+            None,
+        )
+        .unwrap();
         let (depth, look) = w.ground.unwrap().flooded.unwrap();
         assert!((depth - 0.3048).abs() < 1e-9);
         assert_eq!(look.ripples, Some(appearance::RIPPLE_CHOPPY));
@@ -1993,13 +2029,17 @@ mod tests {
         assert_eq!(look.ior.map(|(_, n)| n), Some("water"));
         assert!(!r.has_errors(), "{r}");
 
-        let (w, r) = load("ground:\n  flooded: 20 cm\n").unwrap();
+        let (w, r) = load("ground:\n  flooded: 20 cm\n", None).unwrap();
         let (depth, look) = w.ground.unwrap().flooded.unwrap();
         assert!((depth - 0.2).abs() < 1e-9);
         assert_eq!(look.ripples, Some(appearance::RIPPLE_SLIGHT));
         assert!(r.of(Kind::Invented).any(|e| e.message == "slight ripples"));
 
-        let (w, _) = load("objects:\n  - { name: pond, is: a calm water disc }\n").unwrap();
+        let (w, _) = load(
+            "objects:\n  - { name: pond, is: a calm water disc }\n",
+            None,
+        )
+        .unwrap();
         assert_eq!(w.entity("pond").unwrap().appearance.ripples, Some(0.0));
     }
 
@@ -2013,7 +2053,7 @@ mod tests {
              - { name: lamp, is: a flood light, at: [0, 3, 2], aim: puddle, beam: 80 }\n\
              - { name: puddle, at: [0, 2] }\n\
              - { name: spot, is: a warm spotlight, at: [1, 3, 1] }\n",
-        )
+        None)
         .unwrap();
         let sign = w.entity("sign").unwrap();
         let frame = w.entity("frame").unwrap();
@@ -2052,7 +2092,7 @@ mod tests {
              - { name: back, is: red brick wall }\n\
              - { name: puddle, at: [0, 1] }\n\
              - { text: Café }\n",
-        )
+        None)
         .unwrap();
         let sign = w.entity("sign").unwrap();
         assert!(matches!(&sign.form, Form::Tubes { strokes, .. } if strokes.len() == 5));
@@ -2079,7 +2119,7 @@ mod tests {
     #[test]
     fn material_maps_and_dispersion() {
         let (w, r) =
-            load("objects:\n  - is: prism\n    material: { ior: flint, dispersion: 20 }\n  - is: cube\n    material: { metalic: 1 }\n")
+            load("objects:\n  - is: prism\n    material: { ior: flint, dispersion: 20 }\n  - is: cube\n    material: { metalic: 1 }\n", None)
                 .unwrap();
         let (ior, _) = w.entities[0].appearance.ior.unwrap();
         assert!(ior.at(420.0) - ior.at(680.0) > 0.03);
@@ -2091,7 +2131,7 @@ mod tests {
 
     #[test]
     fn typo_corrections_are_reported() {
-        let (w, r) = load("objects:\n  - a polishd copper dodecahedrn\n").unwrap();
+        let (w, r) = load("objects:\n  - a polishd copper dodecahedrn\n", None).unwrap();
         assert!(matches!(
             w.entities[0].form,
             Form::Polyhedron(Solid::Dodecahedron)

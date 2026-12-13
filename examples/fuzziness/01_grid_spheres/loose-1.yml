@@ -5,3 +5,4 @@ render:
   width: 1280
   height: 720
   seed: 1
+  understanding: best-effort

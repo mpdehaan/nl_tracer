@@ -21,6 +21,7 @@ pub mod world;
 
 pub use build::{Compiled, compile};
 pub use load::load;
+pub use prose::Understanding;
 pub use report::{Kind, Report};
 pub use world::World;
 
@@ -39,7 +40,8 @@ mod tests {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "yml") {
                 let src = std::fs::read_to_string(&path).unwrap();
-                let (w, mut r) = load(&src).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                let (w, mut r) =
+                    load(&src, None).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
                 compile(&w, &mut r);
                 assert!(!r.has_errors(), "{}:\n{r}", path.display());
                 count += 1;

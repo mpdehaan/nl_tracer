@@ -485,7 +485,10 @@ objects:
 fireflies; 0 = off; trades a little energy for less noise), `denoise` (on by
 default: an edge-preserving filter with fixed formulas, no neural network;
 `denoise: false` or `--no-denoise` turns it off). The default image is
-1600×900. `style` is read
+1600×900. `understanding`: `strict` (the default: only what is said, the rest
+reported) or `best-effort` (guesses what vague words mean, such as a 5 by 5
+grid when no count is given, and reports each guess); `--best-effort` on the
+command line wins. `style` is read
 (realistic, stylized, painterly, impressionist, pointillist, lithograph,
 sketch, voxel) but only realistic is built. To add: `variation`,
 `transport` (auto, path, bidirectional, photon), `caustics: true`, `region`

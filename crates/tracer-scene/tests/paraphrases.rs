@@ -19,7 +19,7 @@ const COMBINATIONS: usize = 64;
 /// What a scene means, as comparable lines: each object (shape, place, size,
 /// look), the floor and the camera.
 fn meaning(src: &str) -> Vec<String> {
-    let Ok((w, _)) = tracer_scene::load(src) else {
+    let Ok((w, _)) = tracer_scene::load(src, None) else {
         return vec!["(does not load)".into()];
     };
     let mut lines: Vec<String> = w.entities.iter().map(object_line).collect();
