@@ -90,6 +90,42 @@ impl Node {
     }
 }
 
+/// Flow-style YAML on one line: `{name: cube, at: [3, 0.5, 0]}`.
+impl std::fmt::Display for Node {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Node::Null => write!(f, "null"),
+            Node::Bool(b) => write!(f, "{b}"),
+            Node::Num(n) => write!(f, "{n}"),
+            Node::Str(s)
+                if s.is_empty() || s.contains([':', ',', '[', ']', '{', '}', '#', '"']) =>
+            {
+                write!(f, "{s:?}")
+            }
+            Node::Str(s) => write!(f, "{s}"),
+            Node::List(items) => {
+                write!(f, "[")?;
+                for (i, item) in items.iter().enumerate() {
+                    write!(f, "{}{item}", if i > 0 { ", " } else { "" })?;
+                }
+                write!(f, "]")
+            }
+            Node::Map(entries) => {
+                write!(f, "{{")?;
+                for (i, (k, v)) in entries.iter().enumerate() {
+                    let k = if k.contains([',', ':']) {
+                        format!("{k:?}")
+                    } else {
+                        k.clone()
+                    };
+                    write!(f, "{}{k}: {v}", if i > 0 { ", " } else { "" })?;
+                }
+                write!(f, "}}")
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +147,14 @@ mod tests {
             .map(|(k, _)| k.as_str())
             .collect();
         assert_eq!(keys, ["a", "b", "c", "e"]);
+    }
+
+    #[test]
+    fn prints_as_flow_yaml_that_reads_back() {
+        let n = parse("a: [1, 0.5]\nb: { \"3,3\": gold }\nc: hello world\n").unwrap();
+        let text = n.to_string();
+        assert_eq!(text, "{a: [1, 0.5], b: {\"3,3\": gold}, c: hello world}");
+        assert_eq!(parse(&text).unwrap(), n);
     }
 
     #[test]

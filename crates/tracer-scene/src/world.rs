@@ -369,7 +369,11 @@ impl Default for Output {
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
     /// Prose not yet interpreted: (where, text).
+    /// Sentences of prose that were not understood: (where, text).
     pub prose: Vec<(String, String)>,
+    /// What the prose said, in the structured form of `objects:`, `camera:` and
+    /// `ground:` (one line each), for `tracer explain`.
+    pub read_from_prose: Vec<String>,
     pub entities: Vec<Entity>,
     pub ground: Option<Ground>,
     pub sky: Sky,
@@ -381,6 +385,7 @@ impl Default for World {
     fn default() -> Self {
         Self {
             prose: Vec::new(),
+            read_from_prose: Vec::new(),
             entities: Vec::new(),
             ground: None,
             sky: Sky::clear_day(),

@@ -72,8 +72,15 @@ fn explain_cmd(args: &[String]) -> Result<(), String> {
     let (world, mut report) = load_file(Path::new(file))?;
     tracer_scene::compile(&world, &mut report);
     println!("what I understood\n-----------------\n{}", world.describe());
+    if !world.read_from_prose.is_empty() {
+        println!("read from the prose (the same as these exact keys):");
+        for line in &world.read_from_prose {
+            println!("  {line}");
+        }
+        println!();
+    }
     if !world.prose.is_empty() {
-        println!("prose waiting for the language layer:");
+        println!("sentences not understood:");
         for (at, text) in &world.prose {
             println!("  {at}: {}", text.replace('\n', " "));
         }

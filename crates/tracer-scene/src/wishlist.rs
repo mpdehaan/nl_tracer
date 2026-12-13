@@ -97,7 +97,7 @@ pub fn wishlist(files: &[FileResult]) -> String {
                         add(&mut nouns, n.to_string(), place, "");
                     }
                 }
-                Kind::NotYet if !e.message.starts_with("prose isn't read") => {
+                Kind::NotYet => {
                     add(&mut not_yet, e.message.clone(), place, "");
                 }
                 Kind::Warning if e.message.starts_with("read '") => {
@@ -165,7 +165,7 @@ pub fn wishlist(files: &[FileResult]) -> String {
     if prose_words > 0 {
         let _ = writeln!(
             out,
-            "## Prose not read yet\n\n{prose_words} words of prose are waiting for the language layer (M2). Samples:\n"
+            "## Sentences not understood\n\n{prose_words} words of prose were not understood. Samples:\n"
         );
         for s in &prose_samples {
             let _ = writeln!(out, "- {s}");

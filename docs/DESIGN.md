@@ -548,7 +548,7 @@ Physically based light transport, upgraded as scenes demand it:
 | M1.6 | Image quality: next-event estimation with multiple importance sampling, emissive-shape and sky sampling, GGX microfacets, hero-wavelength spectral sampling, low-discrepancy pixel samples, optional firefly clamp; the fast low-resolution draft mode stays for tests | renders are clean, not grainy ✅ |
 | M1.7 | Neon OPEN sign goal: stroke font as tubes, bent tube paths, brick texture, wall and puddle words, normalized gas spectra (`examples/27_neon_open_sign_structured.yml`) | glowing text lights a scene and reflects in water ✅ |
 | M1.8 | Flood lights and spotlights; light choice weighted by distance; outlines fitted around objects; flooded ground with rippled, absorbing water; rough brick with recessed mortar; denoiser; smooth neon edges | the neon scene reads: wall, water, reflection ✅ |
-| M2 | Coordinates, grids, units, relative placement in prose | parser, constraints |
+| M2 | Coordinates, grids, units, relative placement in prose | parser, constraints (01 grid spheres from prose ✅) |
 | M3 | Lexicon, report, placeholders, golden tests | the growth loop |
 | M4 | Materials, environment, sky and sun, interiors basics | adjectives change appearance |
 | M5 | Media, lasers, fog profiles | **ice cube scene** |

@@ -13,6 +13,7 @@ use crate::world::{
     CameraDesc, CombineOp, Construction, Edges, Entity, Focus, Form, Ground, Orientation, Sky,
     Target, World,
 };
+use crate::{prose, repeat};
 use tracer_render::{Ior, Vec3};
 
 const SECTIONS: &[&str] = &[
@@ -167,13 +168,17 @@ pub fn load(src: &str) -> Result<(World, Report), String> {
         .unwrap_or_default();
 
     let mut objects = Vec::new();
-    let (mut ground_given, mut sky_given) = (false, false);
+    let mut said = prose::Reading::default();
+    let (mut ground_given, mut sky_given, mut camera_given) = (false, false, false);
     for (key, value) in entries {
         match key.as_str() {
             "define" => {}
-            "scene" | "details" => prose(key, value, &mut w, &mut r),
+            "scene" | "details" => read_prose(key, value, &mut said, &mut r),
             "objects" => objects = read_objects(value, "objects", &defs, &mut r, 0),
-            "camera" => w.camera = read_camera(value, &mut w, &mut r),
+            "camera" => {
+                w.camera = read_camera(value, &mut w, &mut r);
+                camera_given = true;
+            }
             "ground" | "floor" => {
                 w.ground = read_ground(key, value, &defs, &mut r);
                 ground_given = true;
@@ -204,6 +209,39 @@ pub fn load(src: &str) -> Result<(World, Report), String> {
             ),
         }
     }
+    // Prose comes after the exact keys it agrees with: `camera:` and `ground:` win.
+    for (at, obj) in &said.objects {
+        w.read_from_prose.push(format!("{at}: {obj}"));
+    }
+    if let Some(camera) = &said.camera {
+        w.read_from_prose.push(format!("camera: {camera}"));
+        if camera_given {
+            r.push(
+                Kind::Warning,
+                "camera",
+                "the prose also places the camera; `camera:` wins",
+            );
+        } else {
+            w.camera = read_camera(camera, &mut w, &mut r);
+        }
+    }
+    if let Some(ground) = &said.ground {
+        w.read_from_prose.push(format!("ground: {ground}"));
+        if ground_given {
+            r.push(
+                Kind::Warning,
+                "ground",
+                "the prose also describes the floor; `ground:` wins",
+            );
+        } else {
+            w.ground = read_ground("ground", ground, &defs, &mut r);
+            ground_given = true;
+        }
+    }
+    for (at, obj) in &said.objects {
+        objects.extend(read_item(at, objects.len(), obj, &defs, &mut r, 0));
+    }
+    w.prose = said.unread;
     if !ground_given {
         w.ground = Some(Ground {
             height: 0.0,
@@ -224,25 +262,24 @@ pub fn load(src: &str) -> Result<(World, Report), String> {
     Ok((w, r))
 }
 
-fn add_prose(at: String, text: &str, w: &mut World, r: &mut Report) {
-    if !text.trim().is_empty() {
-        let words = text.split_whitespace().count();
-        r.push(
-            Kind::NotYet,
-            at.clone(),
-            format!("prose isn't read yet (M2); {words} words skipped"),
-        );
-        w.prose.push((at, text.trim().to_string()));
-    }
-}
-
-fn prose(key: &str, value: &Node, w: &mut World, r: &mut Report) {
+fn read_prose(key: &str, value: &Node, said: &mut prose::Reading, r: &mut Report) {
+    let mut add = |at: String, text: &str, r: &mut Report| {
+        let reading = prose::read(&at, text, r);
+        said.objects.extend(reading.objects);
+        said.unread.extend(reading.unread);
+        if reading.camera.is_some() {
+            said.camera = reading.camera;
+        }
+        if reading.ground.is_some() {
+            said.ground = reading.ground;
+        }
+    };
     match value {
-        Node::Str(s) => add_prose(key.to_string(), s, w, r),
+        Node::Str(s) => add(key.to_string(), s, r),
         Node::List(items) => {
             for (i, item) in items.iter().enumerate() {
                 match item.as_str() {
-                    Some(s) => add_prose(format!("{key}[{i}]"), s, w, r),
+                    Some(s) => add(format!("{key}[{i}]"), s, r),
                     None => r.push(
                         Kind::Error,
                         format!("{key}[{i}]"),
@@ -467,8 +504,28 @@ fn read_objects(
     items
         .iter()
         .enumerate()
-        .filter_map(|(i, item)| read_object(&format!("{path}[{i}]"), i, item, defs, r, depth))
+        .flat_map(|(i, item)| read_item(&format!("{path}[{i}]"), i, item, defs, r, depth))
         .collect()
+}
+
+/// One entry of an object list: an object, or a grid of them.
+fn read_item(
+    path: &str,
+    i: usize,
+    item: &Node,
+    defs: &Definitions,
+    r: &mut Report,
+    depth: usize,
+) -> Vec<Pending> {
+    match as_fields(item).and_then(|f| repeat::expand_grid(&f, path, r)) {
+        Some(cells) => cells
+            .iter()
+            .filter_map(|(cell_path, cell)| read_object(cell_path, i, cell, defs, r, depth))
+            .collect(),
+        None => read_object(path, i, item, defs, r, depth)
+            .into_iter()
+            .collect(),
+    }
 }
 
 fn as_fields(item: &Node) -> Option<Vec<(String, Node)>> {
@@ -1782,20 +1839,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(w.prose.len(), 1);
-        assert_eq!(kinds(&r, Kind::NotYet).len(), 1);
         let unknown = kinds(&r, Kind::Unknown);
+        assert_eq!(
+            unknown[0],
+            "scene, sentence 1: not understood: \"A boy opens a mailbox\""
+        );
         assert!(
-            unknown[0].starts_with("wibble: 'wibble' is not a section"),
+            unknown[1].starts_with("wibble: 'wibble' is not a section"),
             "{unknown:?}"
         );
-        assert_eq!(unknown[1], "objects[0].is: 'weathered'");
-        assert_eq!(unknown[2], "objects[0].is: 'teak' (did you mean 'teal'?)");
+        assert_eq!(unknown[2], "objects[0].is: 'weathered'");
+        assert_eq!(unknown[3], "objects[0].is: 'teak' (did you mean 'teal'?)");
         assert_eq!(
-            unknown[3],
+            unknown[4],
             "objects[1].sparkle: 'sparkle' is not an object setting"
         );
         assert_eq!(
-            unknown[4],
+            unknown[5],
             "objects[1].colr: 'colr' (did you mean 'color'?) is not an object setting"
         );
         assert_eq!(

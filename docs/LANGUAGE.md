@@ -239,7 +239,18 @@ ones like `near`, then defaults. Conflicts are reported.
 
 `row`, `grid`, `around` (circle), `along: path`, `stack`, `scatter` (Poisson disk
 over a surface). Each instance can vary through lists, ranges (`size: 20cm..40cm`)
-or `jitter`. Status: M2.
+or `jitter`. Status: `grid` ✅ (rows run back to front, columns left to right,
+centered on `at`; a `color` list alternates like a checkerboard; `cells:
+{ "3,3": { is: gold, scale: 2 } }` changes single cells, which are named
+"sphere 3,3"); the rest M2.
+
+### Prose
+
+Prose in `scene:` and `details:` is read into exactly these keys;
+`tracer explain` prints what each sentence became. `camera:` and `ground:`
+win over prose that says otherwise. Sentences not understood are reported
+whole. Status: the sentences of `examples/01_grid_spheres.yml` ✅; relative
+placement and paraphrase next.
 
 ---
 

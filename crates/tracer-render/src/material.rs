@@ -151,6 +151,9 @@ fn each(l: &Spec, f: impl Fn(f64) -> f64) -> Spec {
     [f(l[0]), f(l[1]), f(l[2]), f(l[3])]
 }
 
+/// Metal smoother than this is followed like a mirror by the denoiser's guides.
+const GUIDE_MIRROR_ROUGHNESS: f64 = 0.25;
+
 /// Roughness below this is treated as a perfect mirror.
 const SMOOTH: f64 = 1e-3;
 
@@ -288,7 +291,8 @@ impl Material {
         match self {
             Material::Diffuse { albedo } => Some(rgb(&|l| albedo.eval(hit.point, hit.normal, l))),
             Material::Plastic { albedo, .. } => Some(rgb(&|l| albedo.eval(l))),
-            Material::Metal { albedo, roughness } if alpha(*roughness) >= SMOOTH => {
+            // Polished metal shows sharp reflections: guide through them instead.
+            Material::Metal { albedo, roughness } if *roughness >= GUIDE_MIRROR_ROUGHNESS => {
                 Some(rgb(&|l| albedo.eval(l)))
             }
             Material::Emissive { .. } => Some(Vec3::splat(1.0)),
