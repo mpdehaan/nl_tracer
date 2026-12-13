@@ -550,6 +550,18 @@ eye level, roughly 35–50 mm, focused on the subject, framed by the rule of thi
    (sentence → semantic graph snapshot).
 4. Re-render. Old golden tests keep earlier vocabulary from regressing.
 
+**Self-study from descriptions.** Descriptions of public-domain artworks
+written for blind visitors (public domain, CC0 or CC BY only, each with its
+source in `CREDITS.md`), from several sources with different writing styles
+so tracer does not learn one house style. Openly licensed captioned image
+sets (computer vision, driving scenes) may show which words, objects and
+arrangements to write next. Tracer reads a description and renders it;
+Claude compares the render with the description and, for comparison only,
+the artwork's image (never committed, never used in rendering), then turns
+what was missed into concept data, code and tests. Nothing is trained: what
+improves is tracer's Rust code and vocabulary. Progress is the fact score
+over the collection. Starts once spaces and people exist.
+
 ## 8. Rendering ladder
 
 Physically based light transport, upgraded as scenes demand it:

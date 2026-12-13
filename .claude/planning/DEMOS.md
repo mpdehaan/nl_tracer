@@ -25,6 +25,13 @@ built in exact keys first, then prose, and scored by facts with tolerance:
 - **R7** jointed parts and states: mailbox variations.
 - **R8** verbs as small posed scenes: 08 boy and mailbox.
 
+The plan of attack (decided): stairs and the block car (R0–R2), then spaces
+(one idea for inside and outside: ground, walls or open sky, openings), then
+people and poses (research first: a jointed figure, poses as joint angles
+plus contacts), then the boy and the mailbox (R3–R8). The prose reader
+becomes its own compiler crate after R1, with R2. Self-study from
+descriptions starts once spaces and people exist.
+
 Then the demos below, which the path feeds:
 
 1. **02 relative layout**. Relations shared by prose and exact keys (`on`,

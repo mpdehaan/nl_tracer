@@ -7,7 +7,7 @@ use crate::font;
 use crate::node::{self, Node};
 use crate::phrase::{self, BuildWord, Definitions, Phrase, ShapeWord};
 use crate::prose::{self, Understanding};
-use crate::relation::{Beside, Placement, Side, View};
+use crate::relation::{Beside, Context, Nesting, Placement, Side, Support, View};
 use crate::repeat;
 use crate::report::{Kind, Report};
 use crate::solids::Solid;
@@ -282,8 +282,12 @@ pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, R
         r.push(Kind::Invented, "sky", "a clear daytime sky");
     }
     let floor = w.ground.as_ref().map_or(0.0, |g| g.height);
-    let view = View::from_camera(&w.camera);
-    w.entities = place(objects, (&view, floor), "objects", true, &mut r);
+    let ctx = Context {
+        view: View::from_camera(&w.camera),
+        floor,
+        nesting: Nesting::Scene,
+    };
+    w.entities = place(objects, &ctx, "objects", true, &mut r);
     Ok((w, r))
 }
 
@@ -515,8 +519,6 @@ struct Pending {
     at: Option<(f64, Option<f64>, f64)>,
     /// An outline to fit around a sibling: (its name, margin, corner radius).
     around: Option<(String, Option<f64>, Option<f64>)>,
-    /// Siblings to rest on or stand beside.
-    placement: Placement,
 }
 
 fn read_objects(
@@ -957,13 +959,13 @@ fn read_object(
                     _ => CombineOp::Union,
                 };
                 let parts = read_objects(value, &here, defs, r, depth + 1);
-                combine = Some((op, place(parts, (&View::default(), 0.0), &here, false, r)));
+                combine = Some((op, place(parts, &Context::parts(), &here, false, r)));
                 Ok(())
             }
             "blend_radius" => units::parse_length(value).map(|b| blend = b),
             "group" | "parts" => {
                 let children = read_objects(value, &here, defs, r, depth + 1);
-                group = Some(place(children, (&View::default(), 0.0), &here, true, r));
+                group = Some(place(children, &Context::parts(), &here, true, r));
                 Ok(())
             }
             "angle_4d" => units::parse_degrees(value).map(|a| angle4d = Some(a)),
@@ -1004,10 +1006,7 @@ fn read_object(
                 );
                 Ok(())
             }
-            "on" => value
-                .as_str()
-                .map(|t| placement.on = Some(t.trim().to_string()))
-                .ok_or_else(|| "expected the name of the object to rest on".into()),
+            "on" => Support::from_node(value).map(|s| placement.on = Some(s)),
             side if Side::from_key(side).is_some() => Side::from_key(side).map_or(Ok(()), |side| {
                 Beside::from_node(side, value).map(|b| placement.beside = Some(b))
             }),
@@ -1346,34 +1345,22 @@ fn read_object(
         );
         placement = Placement::default();
     }
-    Some(Pending {
-        entity,
-        at,
-        around,
-        placement,
-    })
+    entity.placement = placement;
+    Some(Pending { entity, at, around })
 }
 
 /// Resolves positions relative to the parent: given, resting on `floor`, or
 /// (when `row`) laid out in a row clear of placed objects; otherwise at the origin.
 fn place(
     pending: Vec<Pending>,
-    (view, floor): (&View, f64),
+    ctx: &Context,
     path: &str,
     row: bool,
     r: &mut Report,
 ) -> Vec<Entity> {
     let arounds: Vec<_> = pending.iter().map(|p| p.around.clone()).collect();
-    let placements: Vec<_> = pending.iter().map(|p| p.placement.clone()).collect();
-    let mut placed = place_only(pending, floor, path, row, r);
-    // In file order, so one thing can rest on or stand beside another placed
-    // this way.
-    for (i, placement) in placements.into_iter().enumerate() {
-        if placement.is_given() {
-            let at = format!("{path}[{i}]");
-            crate::relation::place(&mut placed, i, &placement, (view, floor), &at, r);
-        }
-    }
+    let mut placed = place_only(pending, ctx.floor, path, row, r);
+    crate::solve::solve(&mut placed, ctx, path, r);
     for (i, around) in arounds.into_iter().enumerate() {
         if let Some((name, margin, corner)) = around {
             fit_outline(
@@ -1458,7 +1445,7 @@ fn place_only(
     let unplaced: Vec<usize> = pending
         .iter()
         .enumerate()
-        .filter(|(_, p)| p.at.is_none() && p.around.is_none() && !p.placement.is_given())
+        .filter(|(_, p)| p.at.is_none() && p.around.is_none() && !p.entity.placement.is_given())
         .map(|(i, _)| i)
         .collect();
     let spacing = unplaced
@@ -1494,7 +1481,7 @@ fn place_only(
                 Some((x, Some(y), z)) => Vec3::new(x, y, z),
                 Some((x, None, z)) => Vec3::new(x, rest, z),
                 // Outlines and things beside others take their place from them.
-                None if p.around.is_some() || p.placement.is_given() => Vec3::ZERO,
+                None if p.around.is_some() || e.placement.is_given() => Vec3::ZERO,
                 None if row => {
                     let slot = unplaced.iter().position(|&u| u == i).unwrap_or(0);
                     r.push(

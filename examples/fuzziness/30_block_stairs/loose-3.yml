@@ -1,0 +1,7 @@
+# Your description 3 of examples/30_block_stairs.yml, as written.
+scene: |
+  This picture shows a bunch of cubes, and if I tell you two adjacent cells are the same color, you may draw them as one thing with no seams because I say so.  The grid I am drawing may be thought of
+  as voxels with coordinates (W,H,D) for width, height, and depth.  0,0,0 is red, 0,0,1 is red.  1,0,0 is blue. 1,1,0 is yellow.  1,1,1 is white.  2,0,0 is green.  2,1,0 is green.  2,3,0 is orange, 2,3,1 is orange.
+  3,0,0 is purple as is 3,1,0 and 3,2,0.  3,3,0 is pink.  3,3,1 is lavender.
+render:
+  understanding: best-effort

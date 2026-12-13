@@ -91,6 +91,80 @@ impl Node {
 }
 
 /// Flow-style YAML on one line: `{name: cube, at: [3, 0.5, 0]}`.
+impl Node {
+    /// As a YAML file a person would write: maps and lists of maps in block
+    /// style, short lists and maps of plain values in flow style, text with
+    /// line breaks as a `|` block.
+    pub fn to_yaml(&self) -> String {
+        let mut out = String::new();
+        self.write_block(0, &mut out);
+        out
+    }
+
+    fn is_flat(&self) -> bool {
+        match self {
+            Node::List(items) => items
+                .iter()
+                .all(|i| !matches!(i, Node::List(_) | Node::Map(_))),
+            Node::Map(entries) => entries
+                .iter()
+                .all(|(_, v)| v.is_flat() && !matches!(v, Node::Str(s) if s.contains('\n'))),
+            Node::Str(s) => !s.contains('\n'),
+            _ => true,
+        }
+    }
+
+    /// Writes `self` as the value after a key or a list dash, at `indent`.
+    fn write_value(&self, indent: usize, out: &mut String) {
+        match self {
+            Node::Str(s) if s.contains('\n') => {
+                // `|-` keeps no final line break; `|` keeps one.
+                out.push_str(if s.ends_with('\n') { " |\n" } else { " |-\n" });
+                for line in s.trim_end().lines() {
+                    out.push_str(&format!("{}{line}\n", "  ".repeat(indent + 1)));
+                }
+            }
+            Node::Map(entries) if !entries.is_empty() && !self.is_flat() => {
+                out.push('\n');
+                self.write_block(indent + 1, out);
+            }
+            Node::List(items) if !items.is_empty() && !self.is_flat() => {
+                out.push('\n');
+                self.write_block(indent + 1, out);
+            }
+            flat => out.push_str(&format!(" {flat}\n")),
+        }
+    }
+
+    fn write_block(&self, indent: usize, out: &mut String) {
+        let pad = "  ".repeat(indent);
+        match self {
+            Node::Map(entries) => {
+                for (k, v) in entries {
+                    out.push_str(&format!("{pad}{}:", Node::Str(k.clone())));
+                    v.write_value(indent, out);
+                }
+            }
+            Node::List(items) => {
+                for item in items {
+                    match item {
+                        Node::Map(entries) if !entries.is_empty() => {
+                            let mut inner = String::new();
+                            item.write_block(indent + 1, &mut inner);
+                            out.push_str(&format!("{pad}- {}", &inner[pad.len() + 2..]));
+                        }
+                        other => {
+                            out.push_str(&format!("{pad}-"));
+                            other.write_value(indent, out);
+                        }
+                    }
+                }
+            }
+            flat => out.push_str(&format!("{pad}{flat}\n")),
+        }
+    }
+}
+
 impl std::fmt::Display for Node {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -155,6 +229,34 @@ mod tests {
         let text = n.to_string();
         assert_eq!(text, "{a: [1, 0.5], b: {\"3,3\": gold}, c: hello world}");
         assert_eq!(parse(&text).unwrap(), n);
+    }
+
+    #[test]
+    fn writes_block_yaml_that_reads_back() {
+        let item = |name: &str| {
+            Node::Map(vec![
+                ("name".into(), Node::Str(name.into())),
+                (
+                    "at".into(),
+                    Node::List(vec![Node::Num(1.0), Node::Num(0.5)]),
+                ),
+                (
+                    "on".into(),
+                    Node::Map(vec![("object".into(), Node::Str("base, left".into()))]),
+                ),
+            ])
+        };
+        let n = Node::Map(vec![
+            ("scene".into(), Node::Str("A cube.\nIt is red.".into())),
+            (
+                "objects".into(),
+                Node::List(vec![
+                    item("cube"),
+                    Node::Map(vec![("parts".into(), Node::List(vec![item("leg")]))]),
+                ]),
+            ),
+        ]);
+        assert_eq!(parse(&n.to_yaml()).unwrap(), n, "{}", n.to_yaml());
     }
 
     #[test]

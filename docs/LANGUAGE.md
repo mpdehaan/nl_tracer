@@ -211,18 +211,30 @@ The prose parser produces these, and they can be written directly:
   - name: mug
     on: desk                         # rests on top, anchor on the surface
     left_of: { object: keyboard, by: 10 cm }
+  - name: yellow cube
+    on: { object: blue block, at: front }   # a place on the top
+  - name: beam
+    on: [left post, right post]      # across several, on the highest
   - name: cube
     above: { object: water, by: 3 ft }
   - name: card
     held_by: boy.right_hand          # attaches to a part
 ```
 
-`on` (✅: rests on the named thing's top, centered on it unless a side
-relation also places it), `under`, `above`/`below` (`by:` a distance), `in`/`inside`, `left_of`/`right_of`
-(camera-relative unless `relative_to:` says otherwise), `in_front_of`/`behind`
-(✅ these four: the thing rests on the floor beside the other, centered on
-it, `by:` apart, 0.5 m when not given, moved farther until it cuts into
-nothing; a grid's name covers all its cells),
+`on` (✅: rests on the named thing's top, or across several things' tops on
+the highest; centered unless `at:` names a place on the top: `middle`,
+`front`, `back`, `left`, `right`, `front left`, `front right`, `back left`,
+`back right` (flush with those edges), or `front third`, `back third`, `left
+third`, `right third`), `under`, `above`/`below` (`by:` a distance),
+`in`/`inside`, `left_of`/`right_of` (camera-relative unless `relative_to:`
+says otherwise; parts of a group use the group's own front, +z),
+`in_front_of`/`behind` (✅ these four: the thing rests on the floor, or on
+its support, beside the other, centered on it, `by:` apart; with no `by:`,
+touching for parts of one thing or things resting on the same support,
+otherwise a quarter of the narrower one's width; moved farther until it cuts
+into nothing; a grid's name covers all its cells). ✅ Things may name ones
+described later: each is placed after what it rests on or stands beside,
+and relations that go in a circle are reported.
 `next_to`/`near`, `between: [a, b]`, `around: {object:, count:, radius:}`,
 `against` (touching a wall), `attached_to`/`held_by` (parts), `intersecting`,
 `facing`, `stacked_on`. Solved as constraints (M2): hard ones first, then soft

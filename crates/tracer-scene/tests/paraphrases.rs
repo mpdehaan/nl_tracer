@@ -3,12 +3,16 @@
 //! are scene files in `examples/fuzziness/<corpus>/`: every `same-` file (and
 //! every scene the corpus's `combine` lists make) should mean exactly what the
 //! example means, and every `near-miss-` file must not. `loose-` files are
-//! vaguer and only printed for now. The number understood is a score that
-//! must not fall below the corpus's `minimum`.
+//! vaguer: they are scored by the facts they share with the example (see
+//! `facts`), and the scores are printed. The number understood is a score
+//! that must not fall below the corpus's `minimum`.
 //!
 //! `make -f Makefile.dev paraphrases` prints each corpus's score and the first
 //! difference of each scene not understood.
 
+mod facts;
+
+use facts::Score;
 use std::path::{Path, PathBuf};
 use tracer_scene::node::{self, Node};
 use tracer_scene::world::{Target, World};
@@ -22,7 +26,7 @@ fn meaning(src: &str) -> Vec<String> {
     let Ok((w, _)) = tracer_scene::load(src, None) else {
         return vec!["(does not load)".into()];
     };
-    let mut lines: Vec<String> = w.entities.iter().map(object_line).collect();
+    let mut lines: Vec<String> = facts::leaves(&w).iter().map(object_line).collect();
     lines.sort();
     lines.push(match &w.ground {
         Some(g) => format!(
@@ -46,15 +50,15 @@ fn rounded3(c: Option<[f64; 3]>) -> String {
     })
 }
 
-fn object_line(e: &tracer_scene::world::Entity) -> String {
-    let (lo, hi) = e.placed_bounds();
+fn object_line(leaf: &facts::Leaf) -> String {
+    let (e, lo, hi) = (leaf.entity, leaf.lo, leaf.hi);
     let a = &e.appearance;
     format!(
         "{} center ({}, {}, {}) extent ({}, {}, {}) {:?} {} {}",
         e.form.label(),
-        rounded(e.center.x),
-        rounded(e.center.y),
-        rounded(e.center.z),
+        rounded(leaf.center.x),
+        rounded(leaf.center.y),
+        rounded(leaf.center.z),
         rounded(hi.x - lo.x),
         rounded(hi.y - lo.y),
         rounded(hi.z - lo.z),
@@ -81,6 +85,11 @@ fn camera_line(w: &World) -> String {
     )
 }
 
+/// A scene's facts; a scene that does not load has none.
+fn scene_facts(src: &str) -> Vec<String> {
+    tracer_scene::load(src, None).map_or(Vec::new(), |(w, _)| facts::facts(&w))
+}
+
 /// The first line where two meanings differ, for the printout.
 fn first_difference(want: &[String], got: &[String]) -> String {
     for (i, w) in want.iter().enumerate() {
@@ -103,6 +112,7 @@ struct Corpus {
     /// (file name, scene file text) of each `same-` and `near-miss-` file.
     same: Vec<(String, String)>,
     near_misses: Vec<(String, String)>,
+    loose: Vec<(String, String)>,
     combine: Vec<Vec<String>>,
 }
 
@@ -151,6 +161,7 @@ fn read_corpus(path: &Path) -> Corpus {
         minimum: root.get("minimum").and_then(Node::as_f64).unwrap_or(0.0) as usize,
         same: scenes("same-"),
         near_misses: scenes("near-miss-"),
+        loose: scenes("loose-"),
         combine,
     }
 }
@@ -175,8 +186,7 @@ fn combinations(lists: &[Vec<String>]) -> Vec<String> {
 }
 
 fn as_scene(prose: &str) -> String {
-    let indented: String = prose.lines().map(|l| format!("  {l}\n")).collect();
-    format!("scene: |\n{indented}")
+    tracer_scene::scene_file::SceneFile::from_prose(prose).to_yaml()
 }
 
 fn corpora() -> Vec<PathBuf> {
@@ -188,6 +198,16 @@ fn corpora() -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
+}
+
+#[test]
+fn an_example_has_all_its_own_facts() {
+    for path in corpora() {
+        let c = read_corpus(&path);
+        let want = scene_facts(&c.reference);
+        assert!(!want.is_empty(), "{}: no facts", c.name);
+        assert!(Score::new(&want, &want).is_perfect(), "{}", c.name);
+    }
 }
 
 #[test]
@@ -221,11 +241,18 @@ fn paraphrases_mean_the_same_scene() {
             }
         }
         let mut confused = 0;
+        let want_facts = scene_facts(&c.reference);
         for (file, scene) in &c.near_misses {
             if meaning(scene) == want {
                 confused += 1;
                 println!("  {file}: read as the same scene");
             }
+            if Score::new(&want_facts, &scene_facts(scene)).is_perfect() {
+                failures.push(format!("{}: {file} has the example's facts", c.name));
+            }
+        }
+        for (file, scene) in &c.loose {
+            println!("  {file}: {}", Score::new(&want_facts, &scene_facts(scene)));
         }
         println!(
             "{}: {understood} of {} understood (minimum {}); {confused} near misses confused",

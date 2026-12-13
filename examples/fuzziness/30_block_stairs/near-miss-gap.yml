@@ -1,0 +1,48 @@
+# Not example 30: the green block stands apart from the blue one.
+objects:
+  - name: stairs
+    parts:
+      - name: red block
+        is: a red painted block
+        size: [0.2, 0.2, 0.4]
+        at: [-0.3, 0]
+      - name: blue block
+        is: a blue painted block
+        size: [0.2, 0.2, 0.4]
+        right_of: red block
+      - name: yellow cube
+        is: a yellow painted cube
+        size: 0.2
+        on: { object: blue block, at: front }
+      - name: white cube
+        is: a white painted cube
+        size: 0.2
+        on: { object: blue block, at: back }
+      - name: green block
+        is: a green painted block
+        size: [0.2, 0.4, 0.4]
+        right_of: { object: blue block, by: 10 cm }
+      - name: orange block
+        is: an orange painted block
+        size: [0.2, 0.2, 0.4]
+        on: green block
+      - name: purple block
+        is: a purple painted block
+        size: [0.2, 0.6, 0.4]
+        right_of: green block
+      - name: pink cube
+        is: a pink painted cube
+        size: 0.2
+        on: { object: purple block, at: front }
+      - name: light blue cube
+        is: a light blue painted cube
+        size: 0.2
+        on: { object: purple block, at: back }
+ground: cream
+camera:
+  position: [-1.5, 1.25, 2.5]
+  look_at: [0, 0.35, 0]
+render:
+  width: 1280
+  height: 720
+  seed: 1

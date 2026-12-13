@@ -147,6 +147,20 @@ little above": Logan and Sadler, Regier and Carlson, Coventry and Garrod
   big orange blocks" explains "tractor" or "impossible" (description 1 said
   the blocks mean "it cannot move").
 
+**Sentences build on each other.** A later sentence names, changes or
+completes something said before ("On top of the blue piece…", "it has a
+width of 1", "the one beyond is white"), so meaning gathers across the whole
+description, not sentence by sentence. **Instructions** ("build this and
+place it here", "put a cube on the table", "make the sphere bigger") are a
+third mood beside statements and remarks: an instruction states a fact the
+same way a statement does, or changes something said before.
+
+**Allusion and metaphor.** People also compare with things that are not in
+the picture at all ("a sky like a bruise", "standing like a statue", "a sofa
+the size of a car"). The source concept is never drawn; tracer works
+backwards from it to traits it can draw (purple and yellow, still, a car's
+length) and reports what it took.
+
 The same mechanism defines concepts: "a pickup is like a car with an open box
 at the back" is `like` at full strength plus changes, which `expand_template`
 in `load.rs` already does for `use:`.

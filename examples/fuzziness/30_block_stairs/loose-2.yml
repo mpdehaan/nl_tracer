@@ -1,0 +1,10 @@
+# Your description 2 of examples/30_block_stairs.yml, as written.
+scene: |
+  A kid has built some stairs out of blocks.  The stairs range from 1 "unit" high to 4 units, moving from left to right.  The stairs are two "units" wide. In explaining this, I can describe
+  a coordinate system.  Left to right we will call these rows, and top to bottom columns.  The stairs are two units deep.  The first row is all one level, so one unit high and goes all the way
+  deep, so two units.  It is one red block.  The second row is blue all the way back, two units deep on the base layer, and the layer above is one yellow block and then one white block behind
+  it.  It's one unit by one unit by one unit square -- a cube.  The next column is different: it has a green block turned upright and it is two units tall, and we don't know what is behind it.  On top there
+  is a block going two units to the back which is orange, and it is a rectangular block.  Beyond it the last row is a purple rectangular piece, 1 unit wide and three tall.  On top of it is a pink block
+  and behind it there is a purplish white block.
+render:
+  understanding: best-effort

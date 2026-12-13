@@ -1,0 +1,10 @@
+# Your description 1 of examples/30_block_stairs.yml, as written.
+scene: |
+  This is a drawing of some stair steps made out of wooden blocks.  The lowest step on the gorund is a red rectangle and it is the width of two cubes put together end to end.
+  Next to that we can see a blue square, it may be the base of the second piece of stair rising is made from a blue cube and another cube, or it is made from just one blue rectangle.
+  On top of the blue piece we see a yellow cube closest to us, and behind that there is a white cube.  Now we move over to the right to the next piece of the stair, where we see a green rectangle
+  pointed upward, it has a "width" of 1, and a height of two, so it is sitting turned up on its end.  The top of this piece of stair, the tread, is an orange rectangular piece going all the way across.
+  The last unit of stair, to the right again, goes three units high, this is a longer purple block the size of which we have not seen before.  Forming the tread of this stair section, this time four
+  high, are two blocks, the one closest to me is pink and the one beyond is white.  All blocks are mildly reflective and glossy.
+render:
+  understanding: best-effort

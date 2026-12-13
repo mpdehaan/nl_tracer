@@ -1,0 +1,9 @@
+# Variations of examples/30_block_stairs.yml in examples/fuzziness/30_block_stairs/:
+# the relations-only file must mean exactly the example; near misses must
+# differ in at least one fact; your descriptions are scored by facts.
+#
+# `minimum` is the number of `same-` files that must be fully understood. It
+# only goes up.
+
+reference: 30_block_stairs.yml
+minimum: 1

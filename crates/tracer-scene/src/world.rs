@@ -4,6 +4,7 @@
 
 use crate::appearance::Appearance;
 use crate::color::Rgb;
+use crate::relation::Placement;
 use crate::solids::Solid;
 use std::fmt::Write;
 use tracer_render::{Mat3, Vec3};
@@ -180,6 +181,8 @@ pub struct Entity {
     pub edges: Option<Edges>,
     /// Set when the thing is unknown and drawn as a stand-in.
     pub placeholder_for: Option<String>,
+    /// What it rests on or stands beside, as said; `solve` places it from this.
+    pub placement: Placement,
 }
 
 impl Entity {
@@ -196,6 +199,7 @@ impl Entity {
             construction: Construction::Solid,
             edges: None,
             placeholder_for: None,
+            placement: Placement::default(),
         }
     }
 
