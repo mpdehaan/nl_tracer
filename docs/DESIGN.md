@@ -106,9 +106,25 @@ The taxonomy has layers that can be combined freely:
    `intersecting`. They are relative to entities or explicit coordinates.
 6. **Bodies, poses and actions (verbs)**: see §5.
 
-Inside the code a concept is a Rust type or registry entry. The lexicon (synonyms,
-color names, plurals, material aliases) is data, because it is cheap to extend.
-**Behavior** (how to build a llama, what "open" does to a hinge) is code.
+**The concept library.** The kinds of things tracer knows grow with every
+request (dragons, campers, mailboxes), and nothing is tuned for one kind of
+scene. A concept is a named description in the scene language's own
+structured form, the same form as a `define: objects:` entry: its words
+(synonyms), parts (each a shape, a generator or another concept: a camper's
+`body`, `windows`, `wheels`), typical size, anchor and front, attach points
+(`hitch`) and states (`door: open`). Built-in concepts are data files in
+`crates/tracer-scene/concepts/`, read through the same path as `define:`, so
+a scene's own definitions add to the library or override it, and adding a
+concept takes one file and its tests. **Behavior is code**: what can't be
+written as parts (a dragon's curving body, branching trees, draped cloth, a
+hinge opening) is a generator in Rust that any concept's parts can use. A
+person changes one thing by naming its part, and an object's fields merge
+into the named part of its concept: "chrome wheels" sets `parts: { wheels:
+{ is: chrome } }`, "a camper with more windows" raises the window count, "a
+stripe down the side" adds a stripe to the body. The prose reader finds nouns,
+parts and their synonyms through the library, so it never changes when a
+concept is added. The lexicon (synonyms, color names, plurals, material
+aliases) is data, because it is cheap to extend.
 
 ## 5. Figures, poses and interactions
 
