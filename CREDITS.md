@@ -94,6 +94,12 @@ unicode-ident: (MIT OR Apache-2.0) AND Unicode-3.0.
 | saphyr 0.4.1 source (`yaml_owned.rs`, `scalar.rs`, `loader.rs`, `lib.rs`) | MIT OR Apache-2.0 | to learn its API |
 | POV-Ray `source/parser/reservedwords.cpp` and the `distribution/include` file list | AGPL-3.0 | keyword names only, for the vocabulary survey in `docs/research/povray.md` |
 
+For `docs/research/open-source-systems.md` (lessons only, nothing used):
+
+- Duckling, `Ranking/Rank.hs` (BSD)
+- FreeCAD sketcher solver, `src/Mod/Sketcher/App/planegcs/GCS.h` (LGPL-2.1-or-later)
+- Inform 7 literate source: linguistics "Verb Phrases", assertions "Refine Parse Tree" and "Anaphoric References", knowledge "Inferences" and "The Model World" (Artistic License 2.0)
+
 ## 4. Papers and articles
 
 ### Fetched and read during the project
@@ -176,6 +182,16 @@ By the research agent for `docs/research/ontology.md`:
 - Visual Genome home page
 - Cataclysm: DDA, JSON inheritance documentation (documentation only)
 - Infinigen README (BSD-3-Clause)
+
+By the research agent for `docs/research/open-source-systems.md`:
+
+- spaCy rule-based matching guide; NLTK book chapter 7; Duckling README; Attempto Controlled English construction and interpretation rules and APE README; Grammatical Framework tutorial and reference; Link Grammar README
+- Inform Designer's Manual §33 (the Inform 6 parser); Dialog manual, "Understanding player input"
+- Lee et al., "Deterministic Coreference Resolution Based on Entity-Centric, Precision-Ranked Rules", Computational Linguistics 39(4), 2013
+- Raistrick et al., "Infinigen Indoors", arXiv 2406.11824, and "Configuring Infinigen"; ShapeAssembly README and arXiv 2009.08026 abstract
+- wn (Python) basic guide; docs.rs pages for the `wordnet-db` and `wn` crates; Cataclysm: DDA JSON inheritance documentation
+- kiwisolver guide and API; SolveSpace constraints reference
+- Harper README, rule-authoring guide and `expr` documentation; rustling repository page
 
 ### Cited from prior knowledge, not re-read
 
