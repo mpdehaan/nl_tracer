@@ -1,9 +1,13 @@
 //! What is true in a scene, as facts a description can match without giving
 //! exact places: what rests on what, each thing's nearest neighbor to the
 //! right and in front and how far (0 when touching),
-//! each thing's proportions in units of the smallest size, and how many of
-//! each kind there are. Things are known by color and shape, since a person's
-//! names for them differ from the file's. Groups count by their parts.
+//! each thing's proportions in units of the smallest size, its color and
+//! shape, and how many of each kind there are. A person's names differ from
+//! the file's, so each drawn thing is first matched to the reference thing it
+//! most likely is (same color and shape, then nearest place) and every fact
+//! is written under that thing's color and shape: a block drawn the wrong
+//! color loses its color fact, not every fact about it. Groups count by
+//! their parts.
 
 use tracer_render::{Mat3, Vec3};
 use tracer_scene::world::{Entity, Form, World};
@@ -57,29 +61,87 @@ pub fn leaves(w: &World) -> Vec<Leaf<'_>> {
     out
 }
 
+/// A thing's shape: "cube", "box", "cylinder".
+fn shape(leaf: &Leaf) -> String {
+    let s = leaf.hi - leaf.lo;
+    match leaf.entity.form {
+        Form::Box if (s.x - s.y).abs() < TOUCHING && (s.y - s.z).abs() < TOUCHING => "cube".into(),
+        _ => leaf.entity.form.label(),
+    }
+}
+
+/// A thing's color name, if it has one.
+fn color<'a>(leaf: &Leaf<'a>) -> Option<&'a str> {
+    leaf.entity.appearance.color_name.as_deref()
+}
+
 /// A thing's color and shape: "yellow cube", "red box".
 fn label(leaf: &Leaf) -> String {
-    let e = leaf.entity;
-    let s = leaf.hi - leaf.lo;
-    let shape = match e.form {
-        Form::Box if (s.x - s.y).abs() < TOUCHING && (s.y - s.z).abs() < TOUCHING => "cube".into(),
-        _ => e.form.label(),
-    };
-    match &e.appearance.color_name {
-        Some(color) => format!("{color} {shape}"),
-        None => shape,
+    match color(leaf) {
+        Some(color) => format!("{color} {}", shape(leaf)),
+        None => shape(leaf),
     }
+}
+
+/// Each thing's place as a share of the scene's extent, so two scenes of
+/// different sizes compare.
+fn places(things: &[Leaf]) -> Vec<Vec3> {
+    let lo = things
+        .iter()
+        .fold(Vec3::splat(f64::INFINITY), |m, t| m.min(t.center));
+    let hi = things
+        .iter()
+        .fold(Vec3::splat(f64::NEG_INFINITY), |m, t| m.max(t.center));
+    let size = (hi - lo).max(Vec3::splat(TOUCHING));
+    things
+        .iter()
+        .map(|t| {
+            let d = t.center - lo;
+            Vec3::new(d.x / size.x, d.y / size.y, d.z / size.z)
+        })
+        .collect()
+}
+
+/// The name each thing in `got` is known by: the color and shape of the
+/// reference thing it most likely is, matched one to one, closest first;
+/// a thing with no match keeps its own label, marked as extra.
+pub fn identities(want: &World, got: &World) -> Vec<String> {
+    let (wanted, drawn) = (leaves(want), leaves(got));
+    let (wanted_at, drawn_at) = (places(&wanted), places(&drawn));
+    let mut pairs = Vec::new();
+    for (i, d) in drawn.iter().enumerate() {
+        for (j, w) in wanted.iter().enumerate() {
+            let unlike =
+                3.0 * f64::from(color(d) != color(w)) + 2.0 * f64::from(shape(d) != shape(w));
+            pairs.push((unlike + (drawn_at[i] - wanted_at[j]).length(), i, j));
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut names: Vec<Option<String>> = vec![None; drawn.len()];
+    let mut taken = vec![false; wanted.len()];
+    for (_, i, j) in pairs {
+        if names[i].is_none() && !taken[j] {
+            names[i] = Some(label(&wanted[j]));
+            taken[j] = true;
+        }
+    }
+    names
+        .into_iter()
+        .zip(&drawn)
+        .map(|(name, d)| name.unwrap_or_else(|| format!("extra {}", label(d))))
+        .collect()
 }
 
 fn overlap(a_lo: f64, a_hi: f64, b_lo: f64, b_hi: f64) -> bool {
     a_lo < b_hi - TOUCHING && b_lo < a_hi - TOUCHING
 }
 
-/// The facts true in a scene, sorted.
-pub fn facts(w: &World) -> Vec<String> {
+/// The facts true in a scene, sorted, each thing known by `names` (from
+/// `identities`).
+pub fn facts(w: &World, names: &[String]) -> Vec<String> {
     let things = leaves(w);
     let floor = w.ground.as_ref().map_or(0.0, |g| g.height);
-    let labels: Vec<String> = things.iter().map(label).collect();
+    let labels = names;
     let unit = things
         .iter()
         .flat_map(|t| {
@@ -91,10 +153,15 @@ pub fn facts(w: &World) -> Vec<String> {
     let units = |d: f64| ((d / unit) / UNIT_STEP).round() * UNIT_STEP;
     let mut out = Vec::new();
     let mut counts: Vec<(String, usize)> = Vec::new();
-    for (a, la) in things.iter().zip(&labels) {
-        match counts.iter_mut().find(|(l, _)| l == la) {
+    for (a, la) in things.iter().zip(labels) {
+        let own = label(a);
+        match counts.iter_mut().find(|(l, _)| *l == own) {
             Some((_, n)) => *n += 1,
-            None => counts.push((la.clone(), 1)),
+            None => counts.push((own, 1)),
+        }
+        out.push(format!("{la} is a {}", shape(a)));
+        if let Some(c) = color(a) {
+            out.push(format!("{la} is {c}"));
         }
         let s = a.hi - a.lo;
         out.push(format!(
@@ -106,7 +173,7 @@ pub fn facts(w: &World) -> Vec<String> {
         if (a.lo.y - floor).abs() < TOUCHING {
             out.push(format!("{la} rests on the floor"));
         }
-        for (b, lb) in things.iter().zip(&labels) {
+        for (b, lb) in things.iter().zip(labels) {
             if std::ptr::eq(a, b) {
                 continue;
             }
@@ -119,7 +186,7 @@ pub fn facts(w: &World) -> Vec<String> {
         let nearest = |gap: &dyn Fn(&Leaf) -> Option<f64>| {
             things
                 .iter()
-                .zip(&labels)
+                .zip(labels)
                 .filter(|(b, _)| !std::ptr::eq(a, *b))
                 .filter_map(|(b, lb)| gap(b).map(|g| (g, lb)))
                 .min_by(|x, y| x.0.total_cmp(&y.0))

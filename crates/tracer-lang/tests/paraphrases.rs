@@ -92,9 +92,15 @@ fn load(src: &str) -> Option<World> {
     Some(tracer_scene::load::load_document(&compiled.document, &compiled.origins).0)
 }
 
-/// A scene's facts; a scene that does not load has none.
-fn scene_facts(src: &str) -> Vec<String> {
-    load(src).map_or(Vec::new(), |w| facts::facts(&w))
+/// How well a scene's facts match the reference's; a scene that does not
+/// load has none.
+fn score(reference: &str, src: &str) -> Score {
+    let want = load(reference).expect("the reference loads");
+    let want_facts = facts::facts(&want, &facts::identities(&want, &want));
+    let got_facts = load(src).map_or(Vec::new(), |got| {
+        facts::facts(&got, &facts::identities(&want, &got))
+    });
+    Score::new(&want_facts, &got_facts)
 }
 
 /// The first line where two meanings differ, for the printout.
@@ -211,9 +217,9 @@ fn corpora() -> Vec<PathBuf> {
 fn an_example_has_all_its_own_facts() {
     for path in corpora() {
         let c = read_corpus(&path);
-        let want = scene_facts(&c.reference);
-        assert!(!want.is_empty(), "{}: no facts", c.name);
-        assert!(Score::new(&want, &want).is_perfect(), "{}", c.name);
+        let own = score(&c.reference, &c.reference);
+        assert!(own.wanted > 0, "{}: no facts", c.name);
+        assert!(own.is_perfect(), "{}", c.name);
     }
 }
 
@@ -238,14 +244,13 @@ fn paraphrases_mean_the_same_scene() {
             )
             .collect();
         let mut understood = 0;
-        let want_facts = scene_facts(&c.reference);
         println!("\n{}: {} scenes", c.name, scenes.len());
         for (label, scene) in &scenes {
             let got = meaning(scene);
             if got == want {
                 understood += 1;
             } else {
-                let score = Score::new(&want_facts, &scene_facts(scene));
+                let score = score(&c.reference, scene);
                 println!("  {label}: {score}\n    {}", first_difference(&want, &got));
             }
         }
@@ -255,12 +260,12 @@ fn paraphrases_mean_the_same_scene() {
                 confused += 1;
                 println!("  {file}: read as the same scene");
             }
-            if Score::new(&want_facts, &scene_facts(scene)).is_perfect() {
+            if score(&c.reference, scene).is_perfect() {
                 failures.push(format!("{}: {file} has the example's facts", c.name));
             }
         }
         for (file, scene) in &c.loose {
-            println!("  {file}: {}", Score::new(&want_facts, &scene_facts(scene)));
+            println!("  {file}: {}", score(&c.reference, scene));
         }
         println!(
             "{}: {understood} of {} understood (minimum {}); {confused} near misses confused",

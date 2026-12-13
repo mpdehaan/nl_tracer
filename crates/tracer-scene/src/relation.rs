@@ -309,16 +309,16 @@ impl Placement {
 }
 
 /// Whether `e` answers to `name`: its own name, or a cell of the grid named
-/// ("sphere" covers "sphere 1,1" … "sphere 5,5").
+/// ("sphere" covers "sphere[1,1]" … "sphere[5,5]").
 pub fn answers_to(e: &Entity, name: &str) -> bool {
     let n = &e.name;
     n.eq_ignore_ascii_case(name)
-        || (n.len() > name.len()
-            && n[..name.len()].eq_ignore_ascii_case(name)
-            && n[name.len()..].starts_with(' ')
-            && n[name.len() + 1..]
-                .chars()
-                .all(|c| c.is_ascii_digit() || c == ','))
+        || n.get(..name.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(name))
+            && n[name.len()..]
+                .strip_prefix('[')
+                .and_then(|cell| cell.strip_suffix(']'))
+                .is_some_and(|cell| cell.chars().all(|c| c.is_ascii_digit() || c == ','))
 }
 
 /// The bounds of every placed thing answering to `name`, other than `skip`.
@@ -620,7 +620,7 @@ mod tests {
             Object::grid("sphere", grid, "sphere").across(0.4),
             Object::new("cube", "cube")
                 .across(0.4)
-                .beside(Side::Right, "sphere 2,2", Some(0.5)),
+                .beside(Side::Right, "sphere[2,2]", Some(0.5)),
         ]);
         // Past the last column (its right edge at x = 1.2), not inside the grid.
         let cube = center(&es, "cube");

@@ -120,7 +120,7 @@ pub fn expand_grid(
             let z = cz + offset(row, layout.rows, spacing.1);
             let mut cell = vec![(
                 "name".to_string(),
-                Node::Str(format!("{base} {row},{column}")),
+                Node::Str(format!("{base}[{row},{column}]")),
             )];
             let mut is = description.clone();
             if !colors.is_empty() {
@@ -279,8 +279,8 @@ mod tests {
                 .unwrap()
                 .to_string()
         };
-        assert_eq!(name(0), "sphere 1,1");
-        assert_eq!(name(5), "sphere 2,3");
+        assert_eq!(name(0), "sphere[1,1]");
+        assert_eq!(name(5), "sphere[2,3]");
         // Centered on `at`: columns at x = -1, 0, 1; rows at z = -0.5, 0.5.
         assert_eq!(
             cells[0].1.get("at"),

@@ -258,7 +258,7 @@ over a surface). Each instance can vary through lists, ranges (`size: 20cm..40cm
 or `jitter`. Status: `grid` ✅ (rows run back to front, columns left to right,
 centered on `at`; a `color` list alternates like a checkerboard; `cells:
 { "3,3": { is: gold, scale: 2 } }` changes single cells, which are named
-"sphere 3,3"; given only `size` or only `spacing`, the other follows, spacing
+"sphere[3,3]"; given only `size` or only `spacing`, the other follows, spacing
 2.5 times the size; given neither, 1 m apart and 0.4 m across); the rest M2.
 
 ### Prose

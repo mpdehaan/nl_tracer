@@ -338,33 +338,29 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
     reader.finish()
 }
 
-/// The stems of every word tracer's prose reading knows.
-static KNOWN_STEMS: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    let tables = [NOISE, CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY];
+/// Every word tracer's prose reading knows, as written in its tables.
+fn vocabulary() -> impl Iterator<Item = &'static str> {
+    let tables = [
+        NOISE, CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY, GENERIC, ORDINAL,
+    ];
     phrase::VOCABULARY
         .iter()
         .copied()
         .chain(color::names())
         .chain(tables.into_iter().flatten().copied())
         .chain(patterns::words())
-        .map(words::stem)
-        .collect()
-});
+}
+
+/// The stems of every word tracer's prose reading knows.
+static KNOWN_STEMS: LazyLock<HashSet<String>> =
+    LazyLock::new(|| vocabulary().map(words::stem).collect());
 
 /// Every word tracer's prose reading knows, as written and with the plain
 /// endings people add ("space", "spaced", "spaces", "spacing"): what a typo
 /// may be corrected into. Stems are not words, so they are never offered.
 static KNOWN_FORMS: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    let tables = [NOISE, CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY];
-    let bases: Vec<&str> = phrase::VOCABULARY
-        .iter()
-        .copied()
-        .chain(color::names())
-        .chain(tables.into_iter().flatten().copied())
-        .chain(patterns::words())
-        .collect();
     let mut forms = HashSet::new();
-    for w in bases {
+    for w in vocabulary() {
         let root = w.strip_suffix('e').unwrap_or(w);
         for form in [
             w.to_string(),
@@ -1429,19 +1425,23 @@ fn is_kind_of(noun: &str, kind: &str) -> bool {
 }
 
 /// Each draft's name: its noun, numbered when nouns repeat ("cube", "cube 2").
+/// A name for each thing from the words said of it ("red block"); a number
+/// only when two things would share a name ("cube 2").
 fn names(drafts: &[Draft]) -> Vec<String> {
-    let mut names = Vec::new();
-    for (i, d) in drafts.iter().enumerate() {
+    let mut names: Vec<String> = Vec::new();
+    for d in drafts {
         let noun = if d.noun.is_empty() { "grid" } else { &d.noun };
-        let before = drafts[..i]
-            .iter()
-            .filter(|e| e.noun == d.noun && !e.every)
-            .count();
-        names.push(if before == 0 {
-            noun.to_string()
-        } else {
-            format!("{noun} {}", before + 1)
-        });
+        let base = match d.words.iter().find(|w| color::is_color_word(w)) {
+            Some(color) => format!("{color} {noun}"),
+            None => noun.to_string(),
+        };
+        let mut name = base.clone();
+        let mut n = 1;
+        while names.contains(&name) {
+            n += 1;
+            name = format!("{base} {n}");
+        }
+        names.push(name);
     }
     names
 }
@@ -1460,9 +1460,9 @@ fn name_of(
                 .as_ref()
                 .and_then(|g| grid_shape(g, understanding));
             match (cell, shape) {
-                (Cell::At(row, column), _) => format!("{} {row},{column}", names[d]),
+                (Cell::At(row, column), _) => format!("{}[{row},{column}]", names[d]),
                 (Cell::Center, Some((rows, columns))) => {
-                    format!("{} {},{}", names[d], rows.div_ceil(2), columns.div_ceil(2))
+                    format!("{}[{},{}]", names[d], rows.div_ceil(2), columns.div_ceil(2))
                 }
                 (Cell::Center, None) => names[d].clone(),
             }
@@ -1946,7 +1946,7 @@ mod tests {
             let (reading, r) = read_text(text);
             assert_eq!(
                 beside(&reading, "cube", key),
-                to("sphere", None),
+                to("red sphere", None),
                 "{text}\n{r}"
             );
         }
@@ -1973,7 +1973,7 @@ mod tests {
         );
         assert_eq!(
             beside(&reading, "cube", "right_of"),
-            to("ball 3,3", Some(1.0)),
+            to("ball[3,3]", Some(1.0)),
             "{r}"
         );
     }
@@ -2144,14 +2144,14 @@ mod tests {
         ] {
             let (reading, r) = read_text(text);
             assert_eq!(
-                key(&reading, "cube", "on"),
-                Some(&"block".into()),
+                key(&reading, "yellow cube", "on"),
+                Some(&"blue block".into()),
                 "{text}\n{r}"
             );
         }
         // Resting on the floor is where things rest anyway; its words describe it.
         let (reading, r) = read_text("A red cube resting on a white floor.");
-        assert_eq!(key(&reading, "cube", "on"), None, "{r}");
+        assert_eq!(key(&reading, "red cube", "on"), None, "{r}");
         assert_eq!(reading.ground, Some("white".into()), "{r}");
     }
 
@@ -2161,8 +2161,8 @@ mod tests {
             "A blue block. On top of the blue block is a yellow cube, and behind that there is a white cube.",
         );
         assert_eq!(
-            key(&reading, "cube 2", "behind"),
-            Some(&"cube".into()),
+            key(&reading, "white cube", "behind"),
+            Some(&"yellow cube".into()),
             "{r}"
         );
     }
@@ -2171,15 +2171,19 @@ mod tests {
     fn a_piece_named_by_its_color_is_the_thing_of_that_color() {
         let (reading, r) =
             read_text("A red block and a blue cube. A yellow cube on top of the blue piece.");
-        assert_eq!(key(&reading, "cube 2", "on"), Some(&"cube".into()), "{r}");
+        assert_eq!(
+            key(&reading, "yellow cube", "on"),
+            Some(&"blue cube".into()),
+            "{r}"
+        );
     }
 
     #[test]
     fn next_to_means_to_the_right() {
         let (reading, r) = read_text("A red block. Next to that is a blue cube.");
         assert_eq!(
-            key(&reading, "cube", "right_of"),
-            Some(&"block".into()),
+            key(&reading, "blue cube", "right_of"),
+            Some(&"red block".into()),
             "{r}"
         );
     }
@@ -2189,12 +2193,12 @@ mod tests {
         let (reading, r) = read_text("A red block. A blue cube. All blocks are glossy.");
         assert_eq!(reading.objects.len(), 2, "no new things: {r}");
         assert_eq!(
-            key(&reading, "block", "is"),
+            key(&reading, "red block", "is"),
             Some(&"red glossy block".into()),
             "{r}"
         );
         assert_eq!(
-            key(&reading, "cube", "is"),
+            key(&reading, "blue cube", "is"),
             Some(&"blue glossy cube".into()),
             "a cube is a block: {r}"
         );
@@ -2210,7 +2214,7 @@ mod tests {
     #[test]
     fn a_count_with_no_grid_is_one_row() {
         let (reading, r) = read_loosely("Three red cubes.");
-        let grid = key(&reading, "cube", "grid").expect("a row of cubes");
+        let grid = key(&reading, "red cube", "grid").expect("a row of cubes");
         assert_eq!(grid.get("rows"), Some(&num(1.0)), "{r}");
         assert_eq!(grid.get("columns"), Some(&num(3.0)), "{r}");
     }
@@ -2219,14 +2223,22 @@ mod tests {
     fn a_noun_before_a_noun_says_what_kind() {
         let (reading, r) = read_text("A red stair step.");
         assert_eq!(reading.objects.len(), 1, "{r}");
-        assert_eq!(key(&reading, "step", "is"), Some(&"red step".into()), "{r}");
+        assert_eq!(
+            key(&reading, "red step", "is"),
+            Some(&"red step".into()),
+            "{r}"
+        );
     }
 
     #[test]
     fn a_thing_said_to_be_a_new_one_is_one_thing() {
         let (reading, r) = read_text("The lowest step is a red rectangle.");
         assert_eq!(reading.objects.len(), 1, "{r}");
-        assert_eq!(key(&reading, "step", "is"), Some(&"red step".into()), "{r}");
+        assert_eq!(
+            key(&reading, "red step", "is"),
+            Some(&"red step".into()),
+            "{r}"
+        );
     }
 
     #[test]
@@ -2259,7 +2271,11 @@ mod tests {
             ),
         ] {
             let (reading, r) = read_text(text);
-            assert_eq!(key(&reading, "block", "size"), want.as_ref(), "{text}\n{r}");
+            assert_eq!(
+                key(&reading, "red block", "size"),
+                want.as_ref(),
+                "{text}\n{r}"
+            );
         }
         // Anything but a block given one length has it on every side.
         let (reading, r) = read_text("A sphere 40 cm wide.");
@@ -2279,12 +2295,12 @@ mod tests {
             "A red block 20 cm on a side. A green block twice as tall as the red one. A blue block of the same size.",
         );
         assert_eq!(
-            key(&reading, "block 2", "size"),
+            key(&reading, "green block", "size"),
             Some(&Node::nums(&[0.2, 0.4, 0.2])),
             "{r}"
         );
         assert_eq!(
-            key(&reading, "block 3", "size"),
+            key(&reading, "blue block", "size"),
             Some(&Node::nums(&[0.2, 0.4, 0.2])),
             "same as the one before: {r}"
         );
@@ -2299,27 +2315,27 @@ mod tests {
             "A blue block. On top of the blue block, a yellow cube sits at the front, and a white cube sits at the back.",
         );
         assert_eq!(
-            key(&reading, "cube", "on"),
-            Some(&at("block", "front")),
+            key(&reading, "yellow cube", "on"),
+            Some(&at("blue block", "front")),
             "{r}"
         );
         assert_eq!(
-            key(&reading, "cube 2", "on"),
-            Some(&at("block", "back")),
+            key(&reading, "white cube", "on"),
+            Some(&at("blue block", "back")),
             "{r}"
         );
         let (reading, r) =
             read_text("A blue block. A yellow cube is on the front of the blue block.");
         assert_eq!(
-            key(&reading, "cube", "on"),
-            Some(&at("block", "front")),
+            key(&reading, "yellow cube", "on"),
+            Some(&at("blue block", "front")),
             "{r}"
         );
         let (reading, r) =
             read_text("A blue block. On top of the blue block is a yellow cube closest to us.");
         assert_eq!(
-            key(&reading, "cube", "on"),
-            Some(&at("block", "front")),
+            key(&reading, "yellow cube", "on"),
+            Some(&at("blue block", "front")),
             "{r}"
         );
     }
@@ -2331,15 +2347,29 @@ mod tests {
         );
         assert_eq!(reading.objects.len(), 2, "{r}");
         assert_eq!(
-            key(&reading, "step", "is"),
+            key(&reading, "red step", "is"),
             Some(&"red glossy step".into()),
             "{r}"
         );
         assert_eq!(
-            key(&reading, "step 2", "is"),
+            key(&reading, "blue step", "is"),
             Some(&"blue step".into()),
             "{r}"
         );
+    }
+
+    #[test]
+    fn generic_and_order_words_are_never_corrected() {
+        for text in [
+            "A red block. The next thing is a blue cube.",
+            "A red block. The tallest piece is a blue block.",
+        ] {
+            let (_, r) = read_text(text);
+            assert!(
+                !r.entries.iter().any(|e| e.message.contains("read \"")),
+                "{text}\n{r}"
+            );
+        }
     }
 
     #[test]
