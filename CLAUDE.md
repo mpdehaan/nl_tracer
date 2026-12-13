@@ -170,7 +170,7 @@ concept kind, next to the code that gives it behavior.
 
 **Scenes in code are Rust data.** Code and tests never hold scene YAML (or
 any structured text) in string literals: they build scenes as Rust values and
-serialize them. YAML is only the format of files people write (`examples/`)
+serialize them, except the YAML reader's own tests (`node.rs`). YAML is only the format of files people write (`examples/`)
 and of what tracer writes out.
 
 **Structure.** A file holds one subject. Crate boundaries hold:

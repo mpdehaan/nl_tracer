@@ -92,6 +92,21 @@ impl Node {
 
 /// Flow-style YAML on one line: `{name: cube, at: [3, 0.5, 0]}`.
 impl Node {
+    /// A map with keys in the order given.
+    pub fn map<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> Node {
+        Node::Map(
+            entries
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
+    }
+
+    /// A list of numbers, such as a position.
+    pub fn nums(values: &[f64]) -> Node {
+        Node::List(values.iter().map(|&v| Node::Num(v)).collect())
+    }
+
     /// As a YAML file a person would write: maps and lists of maps in block
     /// style, short lists and maps of plain values in flow style, text with
     /// line breaks as a `|` block.
@@ -165,17 +180,52 @@ impl Node {
     }
 }
 
+impl From<&str> for Node {
+    fn from(s: &str) -> Node {
+        Node::Str(s.to_string())
+    }
+}
+
+impl From<f64> for Node {
+    fn from(n: f64) -> Node {
+        Node::Num(n)
+    }
+}
+
+impl From<bool> for Node {
+    fn from(b: bool) -> Node {
+        Node::Bool(b)
+    }
+}
+
+impl From<Vec<Node>> for Node {
+    fn from(items: Vec<Node>) -> Node {
+        Node::List(items)
+    }
+}
+
+/// Whether plain text would read back as something else (a number, true or
+/// false, nothing, a list or map, a comment) or lose its spaces.
+fn needs_quotes(s: &str) -> bool {
+    s.is_empty()
+        || s.trim() != s
+        || s.contains([':', ',', '[', ']', '{', '}', '#', '"'])
+        || s.starts_with(['-', '?', '*', '&', '!', '|', '>', '\'', '%', '@', '`'])
+        || s.parse::<f64>().is_ok()
+        || matches!(
+            s.to_lowercase().as_str(),
+            // YAML 1.2: yes, no, on and off are text.
+            "true" | "false" | "null" | "~"
+        )
+}
+
 impl std::fmt::Display for Node {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Node::Null => write!(f, "null"),
             Node::Bool(b) => write!(f, "{b}"),
             Node::Num(n) => write!(f, "{n}"),
-            Node::Str(s)
-                if s.is_empty() || s.contains([':', ',', '[', ']', '{', '}', '#', '"']) =>
-            {
-                write!(f, "{s:?}")
-            }
+            Node::Str(s) if needs_quotes(s) => write!(f, "{s:?}"),
             Node::Str(s) => write!(f, "{s}"),
             Node::List(items) => {
                 write!(f, "[")?;
@@ -257,6 +307,14 @@ mod tests {
             ),
         ]);
         assert_eq!(parse(&n.to_yaml()).unwrap(), n, "{}", n.to_yaml());
+    }
+
+    #[test]
+    fn text_that_looks_like_other_values_stays_text() {
+        for text in ["true", "3", "1e3", "null", "- a", "  padded", "on"] {
+            let n = Node::map([("k", text.into())]);
+            assert_eq!(parse(&n.to_yaml()).unwrap(), n, "{text}");
+        }
     }
 
     #[test]

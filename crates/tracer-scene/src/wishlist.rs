@@ -187,20 +187,30 @@ pub fn wishlist(files: &[FileResult]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::load::load;
+    use crate::node::Node;
+    use crate::world::World;
+
+    fn load<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> (World, Report) {
+        crate::load::load(&Node::map(entries).to_yaml(), None).unwrap()
+    }
 
     #[test]
     fn gathers_and_counts_across_files() {
-        let (a, ra) = load(
-            "objects: [a weathered teak bench, a teak table]\nscene: a boy waves\n",
-            None,
-        )
-        .unwrap();
-        let (b, rb) = load(
-            "objects:\n  - name: x\n    is: sphere\n    sparkle: 3\n",
-            None,
-        )
-        .unwrap();
+        let (a, ra) = load([
+            (
+                "objects",
+                Node::List(vec!["a weathered teak bench".into(), "a teak table".into()]),
+            ),
+            ("scene", "a boy waves".into()),
+        ]);
+        let (b, rb) = load([(
+            "objects",
+            Node::List(vec![Node::map([
+                ("name", "x".into()),
+                ("is", "sphere".into()),
+                ("sparkle", 3.0.into()),
+            ])]),
+        )]);
         let text = wishlist(&[
             FileResult {
                 name: "a.yml",
@@ -226,11 +236,11 @@ mod tests {
 
     #[test]
     fn nothing_to_ask_for() {
-        let (w, r) = load(
-            "objects: [red sphere]\nsky: clear\nground: matte green\n",
-            None,
-        )
-        .unwrap();
+        let (w, r) = load([
+            ("objects", Node::List(vec!["red sphere".into()])),
+            ("sky", "clear".into()),
+            ("ground", "matte green".into()),
+        ]);
         let text = wishlist(&[FileResult {
             name: "ok.yml",
             report: &r,

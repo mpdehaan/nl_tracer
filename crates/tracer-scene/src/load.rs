@@ -1854,6 +1854,16 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
 mod tests {
     use super::*;
 
+    /// Loads a scene file whose top-level keys are `entries`.
+    fn load_keys<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> (World, Report) {
+        load(&Node::map(entries).to_yaml(), None).unwrap()
+    }
+
+    /// Loads a scene file with only these `objects:`.
+    fn load_objects(objects: Vec<Node>) -> (World, Report) {
+        load_keys([("objects", Node::List(objects))])
+    }
+
     fn kinds(r: &Report, k: Kind) -> Vec<String> {
         r.of(k)
             .map(|e| format!("{}: {}", e.at, e.message))
@@ -1862,13 +1872,35 @@ mod tests {
 
     #[test]
     fn structured_objects() {
-        let (w, r) = load(
-            "objects:\n\
-             - name: ball\n  is: a polished gold sphere\n  at: [0, 1, 0]\n  diameter: 2 ft\n\
-             - name: lamp\n  is: warm glowing orb\n  at: [1, 0.5]\n  radius: 10cm\n\
-             camera:\n  position: [0, 1, 5]\n  look_at: ball\n  lens: 85mm\n  f_stop: f/2\n  focus: ball\n",
-        None)
-        .unwrap();
+        let (w, r) = load_keys([
+            (
+                "objects",
+                Node::List(vec![
+                    Node::map([
+                        ("name", "ball".into()),
+                        ("is", "a polished gold sphere".into()),
+                        ("at", Node::nums(&[0.0, 1.0, 0.0])),
+                        ("diameter", "2 ft".into()),
+                    ]),
+                    Node::map([
+                        ("name", "lamp".into()),
+                        ("is", "warm glowing orb".into()),
+                        ("at", Node::nums(&[1.0, 0.5])),
+                        ("radius", "10cm".into()),
+                    ]),
+                ]),
+            ),
+            (
+                "camera",
+                Node::map([
+                    ("position", Node::nums(&[0.0, 1.0, 5.0])),
+                    ("look_at", "ball".into()),
+                    ("lens", "85mm".into()),
+                    ("f_stop", "f/2".into()),
+                    ("focus", "ball".into()),
+                ]),
+            ),
+        ]);
         assert!(!r.has_errors(), "{r}");
         let ball = w.entity("BALL").unwrap();
         assert_eq!(ball.form, Form::Sphere);
@@ -1895,12 +1927,21 @@ mod tests {
 
     #[test]
     fn nothing_is_dropped_silently() {
-        let (w, r) = load(
-            "scene: A boy opens a mailbox.\n\
-             wibble: 3\n\
-             objects:\n  - a weathered teak bench\n  - name: thing\n    sparkle: lots\n    colr: red\n",
-        None)
-        .unwrap();
+        let (w, r) = load_keys([
+            ("scene", "A boy opens a mailbox.".into()),
+            ("wibble", 3.0.into()),
+            (
+                "objects",
+                Node::List(vec![
+                    "a weathered teak bench".into(),
+                    Node::map([
+                        ("name", "thing".into()),
+                        ("sparkle", "lots".into()),
+                        ("colr", "red".into()),
+                    ]),
+                ]),
+            ),
+        ]);
         assert_eq!(w.prose.len(), 1);
         let unknown = kinds(&r, Kind::Unknown);
         assert_eq!(
@@ -1930,7 +1971,11 @@ mod tests {
 
     #[test]
     fn unplaced_objects_form_a_row() {
-        let (w, _) = load("objects: [red sphere, blue cube, green sphere]\n", None).unwrap();
+        let (w, _) = load_objects(vec![
+            "red sphere".into(),
+            "blue cube".into(),
+            "green sphere".into(),
+        ]);
         let xs: Vec<f64> = w.entities.iter().map(|e| e.center.x).collect();
         assert!(xs[0] < xs[1] && xs[1] < xs[2]);
         assert!((xs[0] + xs[2]).abs() < 1e-9);
@@ -1939,11 +1984,11 @@ mod tests {
 
     #[test]
     fn errors_point_at_the_field() {
-        let (_, r) = load(
-            "objects:\n  - is: sphere\n    at: [1, 2, 3, 4]\n    radius: 3 cubits\n",
-            None,
-        )
-        .unwrap();
+        let (_, r) = load_objects(vec![Node::map([
+            ("is", "sphere".into()),
+            ("at", Node::nums(&[1.0, 2.0, 3.0, 4.0])),
+            ("radius", "3 cubits".into()),
+        ])]);
         let errors = kinds(&r, Kind::Error);
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors[0].starts_with("objects[0].at:"));
@@ -1952,13 +1997,25 @@ mod tests {
 
     #[test]
     fn rotation_scale_and_facing() {
-        let (w, r) = load(
-            "objects:\n\
-             - name: a\n  is: box\n  rotate: {yaw: 30, pitch: -10}\n  scale: [1, 2, 1]\n  at: [0, 0]\n\
-             - name: b\n  is: cube\n  rotate: [0, 45, 0]\n  facing: camera\n\
-             - name: c\n  is: a cone upside down\n",
-        None)
-        .unwrap();
+        let (w, r) = load_objects(vec![
+            Node::map([
+                ("name", "a".into()),
+                ("is", "box".into()),
+                (
+                    "rotate",
+                    Node::map([("yaw", 30.0.into()), ("pitch", (-10.0).into())]),
+                ),
+                ("scale", Node::nums(&[1.0, 2.0, 1.0])),
+                ("at", Node::nums(&[0.0, 0.0])),
+            ]),
+            Node::map([
+                ("name", "b".into()),
+                ("is", "cube".into()),
+                ("rotate", Node::nums(&[0.0, 45.0, 0.0])),
+                ("facing", "camera".into()),
+            ]),
+            Node::map([("name", "c".into()), ("is", "a cone upside down".into())]),
+        ]);
         assert!(!r.has_errors(), "{r}");
         let a = w.entity("a").unwrap();
         assert_eq!(
@@ -1985,25 +2042,48 @@ mod tests {
 
     #[test]
     fn scaled_objects_rest_on_the_ground() {
-        let (w, _) = load(
-            "objects:\n  - is: box\n    scale: [1, 2, 1]\n    at: [0, 0]\n",
-            None,
-        )
-        .unwrap();
+        let (w, _) = load_objects(vec![Node::map([
+            ("is", "box".into()),
+            ("scale", Node::nums(&[1.0, 2.0, 1.0])),
+            ("at", Node::nums(&[0.0, 0.0])),
+        ])]);
         assert!((w.entities[0].center.y - 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn shapes_construction_and_edges() {
-        let (w, r) = load(
-            "objects:\n\
-             - name: neon cube\n  is: a hollow glass cube\n  thickness: 1 cm\n  edges: {thickness: 2 cm, materials: [red neon, green neon, blue neon]}\n\
-             - name: d\n  is: a wireframe brass dodecahedron\n\
-             - name: h\n  is: a glowing hypercube\n\
-             - name: p\n  is: a hexagonal pyramid\n  sides: 6\n\
-             - name: s\n  is: a wireframe sphere\n",
-        None)
-        .unwrap();
+        let named = |name: &str, is: &str| vec![("name", name.into()), ("is", is.into())];
+        let (w, r) = load_objects(vec![
+            Node::map(
+                named("neon cube", "a hollow glass cube")
+                    .into_iter()
+                    .chain([
+                        ("thickness", "1 cm".into()),
+                        (
+                            "edges",
+                            Node::map([
+                                ("thickness", "2 cm".into()),
+                                (
+                                    "materials",
+                                    Node::List(vec![
+                                        "red neon".into(),
+                                        "green neon".into(),
+                                        "blue neon".into(),
+                                    ]),
+                                ),
+                            ]),
+                        ),
+                    ]),
+            ),
+            Node::map(named("d", "a wireframe brass dodecahedron")),
+            Node::map(named("h", "a glowing hypercube")),
+            Node::map(
+                named("p", "a hexagonal pyramid")
+                    .into_iter()
+                    .chain([("sides", 6.0.into())]),
+            ),
+            Node::map(named("s", "a wireframe sphere")),
+        ]);
         let cube = w.entity("neon cube").unwrap();
         assert_eq!(cube.construction, Construction::Hollow { thickness: 0.01 });
         assert_eq!(cube.edges.as_ref().unwrap().materials.len(), 3);
@@ -2026,15 +2106,61 @@ mod tests {
 
     #[test]
     fn combine_group_and_define() {
-        let (w, r) = load(
-            "define:\n\
-             \x20 materials:\n    old brass: { base: brass, roughness: 0.45 }\n\
-             \x20 objects:\n    stool:\n      group:\n        - { name: seat, is: oak cylinder, at: [0, 0.7, 0], size: [0.36, 0.03, 0.36] }\n        - { name: leg, is: old brass cylinder, at: [0, 0.35, 0], size: [0.03, 0.7, 0.03] }\n\
-             objects:\n\
-             - name: bowl\n  is: glazed blue ceramic\n  difference:\n    - sphere\n    - { is: sphere, diameter: 0.9, at: [0, 0.05, 0] }\n\
-             - name: left stool\n  is: a stool\n  at: [-2, 0]\n",
-        None)
-        .unwrap();
+        let part = |name: &str, is: &str, y: f64, size: [f64; 3]| {
+            Node::map([
+                ("name", name.into()),
+                ("is", is.into()),
+                ("at", Node::nums(&[0.0, y, 0.0])),
+                ("size", Node::nums(&size)),
+            ])
+        };
+        let stool = Node::map([(
+            "group",
+            Node::List(vec![
+                part("seat", "oak cylinder", 0.7, [0.36, 0.03, 0.36]),
+                part("leg", "old brass cylinder", 0.35, [0.03, 0.7, 0.03]),
+            ]),
+        )]);
+        let (w, r) = load_keys([
+            (
+                "define",
+                Node::map([
+                    (
+                        "materials",
+                        Node::map([(
+                            "old brass",
+                            Node::map([("base", "brass".into()), ("roughness", 0.45.into())]),
+                        )]),
+                    ),
+                    ("objects", Node::map([("stool", stool)])),
+                ]),
+            ),
+            (
+                "objects",
+                Node::List(vec![
+                    Node::map([
+                        ("name", "bowl".into()),
+                        ("is", "glazed blue ceramic".into()),
+                        (
+                            "difference",
+                            Node::List(vec![
+                                "sphere".into(),
+                                Node::map([
+                                    ("is", "sphere".into()),
+                                    ("diameter", 0.9.into()),
+                                    ("at", Node::nums(&[0.0, 0.05, 0.0])),
+                                ]),
+                            ]),
+                        ),
+                    ]),
+                    Node::map([
+                        ("name", "left stool".into()),
+                        ("is", "a stool".into()),
+                        ("at", Node::nums(&[-2.0, 0.0])),
+                    ]),
+                ]),
+            ),
+        ]);
         assert!(!r.has_errors(), "{r}");
         let bowl = w.entity("bowl").unwrap();
         assert!(
@@ -2053,11 +2179,19 @@ mod tests {
 
     #[test]
     fn flooded_ground_and_water_words() {
-        let (w, r) = load(
-            "ground:\n  color: gray\n  flooded: { depth: 1 ft, is: choppy murky water }\n",
-            None,
-        )
-        .unwrap();
+        let (w, r) = load_keys([(
+            "ground",
+            Node::map([
+                ("color", "gray".into()),
+                (
+                    "flooded",
+                    Node::map([
+                        ("depth", "1 ft".into()),
+                        ("is", "choppy murky water".into()),
+                    ]),
+                ),
+            ]),
+        )]);
         let (depth, look) = w.ground.unwrap().flooded.unwrap();
         assert!((depth - 0.3048).abs() < 1e-9);
         assert_eq!(look.ripples, Some(appearance::RIPPLE_CHOPPY));
@@ -2065,32 +2199,51 @@ mod tests {
         assert_eq!(look.ior.map(|(_, n)| n), Some("water"));
         assert!(!r.has_errors(), "{r}");
 
-        let (w, r) = load("ground:\n  flooded: 20 cm\n", None).unwrap();
+        let (w, r) = load_keys([("ground", Node::map([("flooded", "20 cm".into())]))]);
         let (depth, look) = w.ground.unwrap().flooded.unwrap();
         assert!((depth - 0.2).abs() < 1e-9);
         assert_eq!(look.ripples, Some(appearance::RIPPLE_SLIGHT));
         assert!(r.of(Kind::Invented).any(|e| e.message == "slight ripples"));
 
-        let (w, _) = load(
-            "objects:\n  - { name: pond, is: a calm water disc }\n",
-            None,
-        )
-        .unwrap();
+        let (w, _) = load_objects(vec![Node::map([
+            ("name", "pond".into()),
+            ("is", "a calm water disc".into()),
+        ])]);
         assert_eq!(w.entity("pond").unwrap().appearance.ripples, Some(0.0));
     }
 
     #[test]
     fn outlines_fit_around_objects_and_lights_aim() {
-        let (w, r) = load(
-            "objects:\n\
-             - { name: sign, text: OPEN, is: red neon, height: 0.4, at: [0, 2, 0.05], rotate: { yaw: 10 } }\n\
-             - { name: frame, is: blue neon, around: sign, margin: 0.1 }\n\
-             - { name: halo, around: sing }\n\
-             - { name: lamp, is: a flood light, at: [0, 3, 2], aim: puddle, beam: 80 }\n\
-             - { name: puddle, at: [0, 2] }\n\
-             - { name: spot, is: a warm spotlight, at: [1, 3, 1] }\n",
-        None)
-        .unwrap();
+        let (w, r) = load_objects(vec![
+            Node::map([
+                ("name", "sign".into()),
+                ("text", "OPEN".into()),
+                ("is", "red neon".into()),
+                ("height", 0.4.into()),
+                ("at", Node::nums(&[0.0, 2.0, 0.05])),
+                ("rotate", Node::map([("yaw", 10.0.into())])),
+            ]),
+            Node::map([
+                ("name", "frame".into()),
+                ("is", "blue neon".into()),
+                ("around", "sign".into()),
+                ("margin", 0.1.into()),
+            ]),
+            Node::map([("name", "halo".into()), ("around", "sing".into())]),
+            Node::map([
+                ("name", "lamp".into()),
+                ("is", "a flood light".into()),
+                ("at", Node::nums(&[0.0, 3.0, 2.0])),
+                ("aim", "puddle".into()),
+                ("beam", 80.0.into()),
+            ]),
+            Node::map([("name", "puddle".into()), ("at", Node::nums(&[0.0, 2.0]))]),
+            Node::map([
+                ("name", "spot".into()),
+                ("is", "a warm spotlight".into()),
+                ("at", Node::nums(&[1.0, 3.0, 1.0])),
+            ]),
+        ]);
         let sign = w.entity("sign").unwrap();
         let frame = w.entity("frame").unwrap();
         assert_eq!(frame.center, sign.center);
@@ -2121,15 +2274,29 @@ mod tests {
 
     #[test]
     fn neon_text_paths_walls_and_puddles() {
-        let (w, r) = load(
-            "objects:\n\
-             - { name: sign, text: OPEN, is: red neon, height: 0.4, at: [0, 2, 0] }\n\
-             - { name: frame, is: blue neon, path: [[-1, -0.5], [1, -0.5], [1, 0.5], [-1, 0.5]], closed: true, corner_radius: 0.1 }\n\
-             - { name: back, is: red brick wall }\n\
-             - { name: puddle, at: [0, 1] }\n\
-             - { text: Café }\n",
-        None)
-        .unwrap();
+        let corners = [[-1.0, -0.5], [1.0, -0.5], [1.0, 0.5], [-1.0, 0.5]];
+        let (w, r) = load_objects(vec![
+            Node::map([
+                ("name", "sign".into()),
+                ("text", "OPEN".into()),
+                ("is", "red neon".into()),
+                ("height", 0.4.into()),
+                ("at", Node::nums(&[0.0, 2.0, 0.0])),
+            ]),
+            Node::map([
+                ("name", "frame".into()),
+                ("is", "blue neon".into()),
+                (
+                    "path",
+                    Node::List(corners.iter().map(|c| Node::nums(c)).collect()),
+                ),
+                ("closed", true.into()),
+                ("corner_radius", 0.1.into()),
+            ]),
+            Node::map([("name", "back".into()), ("is", "red brick wall".into())]),
+            Node::map([("name", "puddle".into()), ("at", Node::nums(&[0.0, 1.0]))]),
+            Node::map([("text", "Café".into())]),
+        ]);
         let sign = w.entity("sign").unwrap();
         assert!(matches!(&sign.form, Form::Tubes { strokes, .. } if strokes.len() == 5));
         assert!((sign.size.y - 0.4).abs() < 0.03, "{:?}", sign.size);
@@ -2154,9 +2321,19 @@ mod tests {
 
     #[test]
     fn material_maps_and_dispersion() {
-        let (w, r) =
-            load("objects:\n  - is: prism\n    material: { ior: flint, dispersion: 20 }\n  - is: cube\n    material: { metalic: 1 }\n", None)
-                .unwrap();
+        let (w, r) = load_objects(vec![
+            Node::map([
+                ("is", "prism".into()),
+                (
+                    "material",
+                    Node::map([("ior", "flint".into()), ("dispersion", 20.0.into())]),
+                ),
+            ]),
+            Node::map([
+                ("is", "cube".into()),
+                ("material", Node::map([("metalic", 1.0.into())])),
+            ]),
+        ]);
         let (ior, _) = w.entities[0].appearance.ior.unwrap();
         assert!(ior.at(420.0) - ior.at(680.0) > 0.03);
         assert!(
@@ -2167,7 +2344,7 @@ mod tests {
 
     #[test]
     fn typo_corrections_are_reported() {
-        let (w, r) = load("objects:\n  - a polishd copper dodecahedrn\n", None).unwrap();
+        let (w, r) = load_objects(vec!["a polishd copper dodecahedrn".into()]);
         assert!(matches!(
             w.entities[0].form,
             Form::Polyhedron(Solid::Dodecahedron)

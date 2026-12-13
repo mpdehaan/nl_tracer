@@ -164,10 +164,7 @@ impl Beside {
     pub fn to_node(&self) -> Node {
         match self.by {
             None => Node::Str(self.object.clone()),
-            Some(by) => Node::Map(vec![
-                ("object".into(), Node::Str(self.object.clone())),
-                ("by".into(), Node::Num(by)),
-            ]),
+            Some(by) => Node::map([("object", self.object.as_str().into()), ("by", by.into())]),
         }
     }
 }
@@ -286,10 +283,7 @@ impl Support {
         if self.at == Region::default() {
             return objects;
         }
-        Node::Map(vec![
-            ("object".into(), objects),
-            ("at".into(), Node::Str(self.at.word().into())),
-        ])
+        Node::map([("object", objects), ("at", self.at.word().into())])
     }
 }
 
@@ -716,10 +710,7 @@ mod tests {
 
     #[test]
     fn an_unknown_region_is_an_error_naming_the_choices() {
-        let on = Node::Map(vec![
-            ("object".into(), Node::Str("base".into())),
-            ("at".into(), Node::Str("rim".into())),
-        ]);
+        let on = Node::map([("object", "base".into()), ("at", "rim".into())]);
         let err = Support::from_node(&on).unwrap_err();
         assert!(err.contains("front left"), "{err}");
     }

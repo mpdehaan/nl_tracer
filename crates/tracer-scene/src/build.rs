@@ -453,15 +453,22 @@ fn camera(w: &World, aspect: f64, r: &mut Report) -> CameraSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::load::load;
+    use crate::node::Node;
+
+    fn load<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> (World, Report) {
+        crate::load::load(&Node::map(entries).to_yaml(), None).unwrap()
+    }
 
     #[test]
     fn compiles_and_frames() {
-        let (w, mut r) = load(
-            "objects: [red sphere, blue cube]\nsky: none\nground: none\n",
-            None,
-        )
-        .unwrap();
+        let (w, mut r) = load([
+            (
+                "objects",
+                Node::List(vec!["red sphere".into(), "blue cube".into()]),
+            ),
+            ("sky", "none".into()),
+            ("ground", "none".into()),
+        ]);
         let c = compile(&w, &mut r);
         assert_eq!(c.scene.primitive_count(), 2);
         assert!(c.scene.camera.position.z > 1.0);
@@ -470,23 +477,44 @@ mod tests {
 
     #[test]
     fn unknown_camera_target_is_reported() {
-        let (w, mut r) = load("objects: [red sphere]\ncamera:\n  look_at: teapot\n", None).unwrap();
+        let (w, mut r) = load([
+            ("objects", Node::List(vec!["red sphere".into()])),
+            ("camera", Node::map([("look_at", "teapot".into())])),
+        ]);
         compile(&w, &mut r);
         assert!(r.of(Kind::Unknown).any(|e| e.message.contains("teapot")));
     }
 
     #[test]
     fn edges_groups_and_combinations_become_primitives() {
-        let (w, mut r) = load(
-            "ground: none\nobjects:\n\
-             - { is: a hollow glass cube, edges: { materials: [red neon, blue neon] } }\n\
-             - a wireframe dodecahedron\n\
-             - a hypercube\n\
-             - { group: [cylinder, cone] }\n\
-             - { difference: [sphere, { is: sphere, diameter: 0.9 }] }\n",
-            None,
-        )
-        .unwrap();
+        let (w, mut r) = load([
+            ("ground", "none".into()),
+            (
+                "objects",
+                Node::List(vec![
+                    Node::map([
+                        ("is", "a hollow glass cube".into()),
+                        (
+                            "edges",
+                            Node::map([(
+                                "materials",
+                                Node::List(vec!["red neon".into(), "blue neon".into()]),
+                            )]),
+                        ),
+                    ]),
+                    "a wireframe dodecahedron".into(),
+                    "a hypercube".into(),
+                    Node::map([("group", Node::List(vec!["cylinder".into(), "cone".into()]))]),
+                    Node::map([(
+                        "difference",
+                        Node::List(vec![
+                            "sphere".into(),
+                            Node::map([("is", "sphere".into()), ("diameter", 0.9.into())]),
+                        ]),
+                    )]),
+                ]),
+            ),
+        ]);
         let c = compile(&w, &mut r);
         // 1 cube + 12 edges, 30 edges, 32 edges, 2 grouped, 1 combined.
         assert_eq!(c.scene.primitive_count(), 13 + 30 + 32 + 2 + 1, "{r}");

@@ -57,7 +57,7 @@ impl SceneFile {
         if let Some(u) = self.understanding {
             keys.push((
                 "render".into(),
-                Node::Map(vec![("understanding".into(), Node::Str(u.label().into()))]),
+                Node::map([("understanding", u.label().into())]),
             ));
         }
         Node::Map(keys)
@@ -194,10 +194,10 @@ impl Object {
         if let Some(grid) = self.grid {
             put(
                 "grid",
-                Node::Map(vec![
-                    ("rows".into(), num(grid.rows as f64)),
-                    ("columns".into(), num(grid.columns as f64)),
-                    ("spacing".into(), num(grid.spacing)),
+                Node::map([
+                    ("rows", num(grid.rows as f64)),
+                    ("columns", num(grid.columns as f64)),
+                    ("spacing", num(grid.spacing)),
                 ]),
             );
         }
@@ -206,12 +206,12 @@ impl Object {
         }
         match self.size {
             Some(Size::Across(m)) => put("size", num(m)),
-            Some(Size::Box(w, h, d)) => put("size", Node::List(vec![num(w), num(h), num(d)])),
+            Some(Size::Box(w, h, d)) => put("size", Node::nums(&[w, h, d])),
             None => {}
         }
         match self.at {
-            Some(At::Floor(x, z)) => put("at", Node::List(vec![num(x), num(z)])),
-            Some(At::Point(x, y, z)) => put("at", Node::List(vec![num(x), num(y), num(z)])),
+            Some(At::Floor(x, z)) => put("at", Node::nums(&[x, z])),
+            Some(At::Point(x, y, z)) => put("at", Node::nums(&[x, y, z])),
             None => {}
         }
         if let Some(on) = &self.placement.on {
@@ -239,10 +239,9 @@ pub struct Camera {
 
 impl Camera {
     fn to_node(self) -> Node {
-        let point = |p: [f64; 3]| Node::List(p.iter().map(|&v| Node::Num(v)).collect());
-        Node::Map(vec![
-            ("position".into(), point(self.position)),
-            ("look_at".into(), point(self.look_at)),
+        Node::map([
+            ("position", Node::nums(&self.position)),
+            ("look_at", Node::nums(&self.look_at)),
         ])
     }
 }
