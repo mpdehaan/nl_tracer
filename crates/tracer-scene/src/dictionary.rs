@@ -132,10 +132,11 @@ pub fn is_english(word: &str) -> bool {
     entry(word).is_some()
 }
 
-/// Whether a word can name a physical thing ("staircase", "kid", "camper").
+/// Whether a word names a physical thing in its most common noun sense
+/// ("staircase", "kid", "camper"; not "range", whose first sense is an
+/// extent, nor "level"). The index lists classes in sense order.
 pub fn is_thing(word: &str) -> bool {
-    entry(word)
-        .is_some_and(|e| e.parts.contains('n') && e.classes.iter().any(|c| PHYSICAL.contains(c)))
+    entry(word).is_some_and(|e| e.classes.first().is_some_and(|c| PHYSICAL.contains(c)))
 }
 
 /// The broader kinds of a word's most common noun sense, nearest first
@@ -181,7 +182,15 @@ mod tests {
         for w in ["staircase", "kid", "camper", "mailbox", "chairs"] {
             assert!(is_thing(w), "{w}");
         }
-        for w in ["tallest", "quickly", "happiness"] {
+        for w in [
+            "tallest",
+            "quickly",
+            "happiness",
+            "range",
+            "goes",
+            "level",
+            "bottom",
+        ] {
             assert!(!is_thing(w), "{w}");
         }
     }

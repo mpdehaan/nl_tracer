@@ -8,7 +8,7 @@
 
 use crate::appearance::{self, Appearance, Surface};
 use crate::color::{self, Rgb};
-use crate::lexicon;
+use crate::lexicon::{self, WordClass};
 use crate::node::Node;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +79,9 @@ pub struct Phrase {
     pub corrected: Vec<(String, String)>,
     /// Words not in the lexicon, in order.
     pub unknown: Vec<String>,
+    /// Words that qualify what is said ("about", "slightly", "not") but
+    /// change nothing yet.
+    pub noted: Vec<String>,
 }
 
 impl Phrase {
@@ -103,16 +106,6 @@ impl Phrase {
                 .map(String::as_str)
         }
     }
-}
-
-const FILLER: &[&str] = &[
-    "a", "an", "the", "and", "with", "of", "made", "is", "it", "its", "that", "very", "slightly",
-    "some", "in", "shaped", "like", "only",
-];
-
-/// Whether a word carries nothing in a phrase ("the", "some", "made").
-pub fn is_filler(w: &str) -> bool {
-    FILLER.contains(&w)
 }
 
 /// Shape words and the shape each names.
@@ -470,7 +463,9 @@ fn apply(w: &str, p: &mut Phrase) -> bool {
         p.build = Some(b);
     } else if w == TILTED {
         p.orientation = Some((0.0, 0.0, TILT));
-    } else if is_filler(w) || material_word(w, &mut p.appearance) {
+    } else if lexicon::word_class(w).is_some_and(WordClass::is_filler)
+        || material_word(w, &mut p.appearance)
+    {
         // Understood. Material words come before colors so "gold" means the metal.
     } else if let Some(c) = color::named(w) {
         p.appearance.color = Some(c);
@@ -509,7 +504,9 @@ pub fn read_with(text: &str, defs: &Definitions) -> Phrase {
             i += 2;
             continue;
         }
-        if !apply(w, &mut p) {
+        if lexicon::word_class(w).is_some_and(WordClass::qualifies) {
+            p.noted.push(w.to_string());
+        } else if !apply(w, &mut p) {
             match lexicon::correction(w, &|k| words().any(|known| known == k)) {
                 Some(fixed) => {
                     apply(&fixed, &mut p);
@@ -604,6 +601,13 @@ mod tests {
         );
         assert_eq!(read("a bench, weathered").unknown_noun(), Some("bench"));
         assert_eq!(read("glittering").unknown_noun(), Some("glittering"));
+    }
+
+    #[test]
+    fn qualifying_words_are_noted_not_dropped() {
+        let p = read("a slightly rough, not quite red ball");
+        assert_eq!(p.noted, ["slightly", "not", "quite"]);
+        assert!(p.unknown.is_empty(), "{:?}", p.unknown);
     }
 
     #[test]

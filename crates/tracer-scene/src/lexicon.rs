@@ -5,6 +5,237 @@
 
 use crate::dictionary;
 
+/// The class of a function word: the small closed words that hold a sentence
+/// together or qualify what it says. Content words (things, colors,
+/// materials, sizes) have their own tables beside the code that gives them
+/// behavior.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordClass {
+    /// "a", "the", "this".
+    Article,
+    /// "it", "its": the last thing named.
+    It,
+    /// "which", "one": a thing named again ("the red one").
+    One,
+    /// "they", "these": the last group named.
+    They,
+    /// "we", "you", "let": the speaker and listener.
+    Speaker,
+    /// "and", "so": joins without changing meaning.
+    Joining,
+    /// "or", "but", "if", "where": joins with a condition or choice.
+    Contrast,
+    /// "then", "there", "also": moves the description along.
+    Connective,
+    /// "of", "on", "with".
+    Preposition,
+    /// "will", "could", "should".
+    Modal,
+    /// "be", "is".
+    Being,
+    /// "put", "make", "sit", "see": verbs of placing, making and seeing.
+    Placing,
+    /// "color", "size": the name of a quality.
+    Quality,
+    /// "piece", "thing": a thing named only by what it is like.
+    Generic,
+    /// "each", "every", "all".
+    Each,
+    /// "about", "roughly", "maybe": how sure or exact.
+    Hedge,
+    /// "very", "slightly": how much.
+    Degree,
+    /// "not".
+    Negation,
+    /// "other", "except", "some", "only".
+    Quantifier,
+    /// "like": resembling something.
+    Likeness,
+}
+
+/// Every function word and its class. A word is listed once.
+const FUNCTION_WORDS: &[(&[&str], WordClass)] = &[
+    (
+        &["a", "an", "the", "that", "this", "another"],
+        WordClass::Article,
+    ),
+    (&["it", "its"], WordClass::It),
+    (&["which", "one", "ones"], WordClass::One),
+    (
+        &["they", "them", "their", "these", "those"],
+        WordClass::They,
+    ),
+    (
+        &["we", "i", "you", "us", "me", "our", "let", "please"],
+        WordClass::Speaker,
+    ),
+    (&["and", "so"], WordClass::Joining),
+    (
+        &["or", "but", "if", "where", "when", "while"],
+        WordClass::Contrast,
+    ),
+    (
+        &[
+            "then", "next", "there", "here", "also", "finally", "up", "imagine",
+        ],
+        WordClass::Connective,
+    ),
+    (
+        &[
+            "of", "in", "on", "at", "to", "by", "from", "for", "with", "as", "into", "onto", "upon",
+        ],
+        WordClass::Preposition,
+    ),
+    (
+        &[
+            "will", "would", "should", "can", "could", "may", "might", "must", "shall", "want",
+        ],
+        WordClass::Modal,
+    ),
+    (&["be", "is"], WordClass::Being),
+    (
+        &[
+            "have", "do", "make", "made", "put", "place", "add", "create", "show", "arrange",
+            "form", "hold", "sit", "stand", "rest", "lie", "measure", "shine", "exist", "compose",
+            "organize", "see", "seen", "shaped",
+        ],
+        WordClass::Placing,
+    ),
+    (&["color", "pattern", "size"], WordClass::Quality),
+    (
+        &["piece", "thing", "object", "part", "shape"],
+        WordClass::Generic,
+    ),
+    (&["each", "every", "all"], WordClass::Each),
+    (
+        &[
+            "about",
+            "approximately",
+            "roughly",
+            "around",
+            "exactly",
+            "just",
+            "maybe",
+            "perhaps",
+            "almost",
+            "nearly",
+            "probably",
+            "kinda",
+            "sorta",
+        ],
+        WordClass::Hedge,
+    ),
+    (
+        &[
+            "very",
+            "really",
+            "right",
+            "slightly",
+            "quite",
+            "somewhat",
+            "fairly",
+            "rather",
+            "extremely",
+        ],
+        WordClass::Degree,
+    ),
+    (&["not"], WordClass::Negation),
+    (
+        &[
+            "whole",
+            "entire",
+            "other",
+            "except",
+            "exception",
+            "different",
+            "some",
+            "only",
+        ],
+        WordClass::Quantifier,
+    ),
+    (&["like"], WordClass::Likeness),
+];
+
+impl WordClass {
+    /// Whether words of this class qualify what is said (a hedge, "not",
+    /// "except"): when nothing uses them yet they are reported, not dropped.
+    pub fn qualifies(self) -> bool {
+        matches!(
+            self,
+            WordClass::Hedge
+                | WordClass::Degree
+                | WordClass::Negation
+                | WordClass::Quantifier
+                | WordClass::Likeness
+        )
+    }
+
+    /// Whether a phrasing may step over words of this class between its own
+    /// words ("is *about* 2 m", "*the* sphere").
+    pub fn can_skip(self) -> bool {
+        matches!(
+            self,
+            WordClass::Article
+                | WordClass::Being
+                | WordClass::It
+                | WordClass::They
+                | WordClass::Each
+                | WordClass::Hedge
+                | WordClass::Degree
+                | WordClass::Modal
+                | WordClass::Joining
+        )
+    }
+
+    /// Whether words of this class carry nothing inside a short phrase
+    /// ("a box *made of* glass", "*the* red one").
+    pub fn is_filler(self) -> bool {
+        matches!(
+            self,
+            WordClass::Article
+                | WordClass::Joining
+                | WordClass::Being
+                | WordClass::It
+                | WordClass::Placing
+                | WordClass::Preposition
+        )
+    }
+
+    /// The class in words, for the report.
+    pub fn label(self) -> &'static str {
+        match self {
+            WordClass::Hedge => "a hedge",
+            WordClass::Degree => "a degree",
+            WordClass::Negation => "a negation",
+            WordClass::Quantifier => "a quantifier",
+            WordClass::Likeness => "a likeness",
+            _ => "a function word",
+        }
+    }
+}
+
+/// The class of a function word as written.
+pub fn word_class(w: &str) -> Option<WordClass> {
+    FUNCTION_WORDS
+        .iter()
+        .find(|(words, _)| words.contains(&w))
+        .map(|(_, class)| *class)
+}
+
+/// The report line for a word that qualifies what is said but changes
+/// nothing yet: "'about' (a hedge): noted, not used yet".
+pub fn noted(w: &str) -> String {
+    let class = word_class(w).map_or("a function word", WordClass::label);
+    format!("'{w}' ({class}): noted, not used yet")
+}
+
+/// Every function word.
+pub fn function_words() -> impl Iterator<Item = &'static str> {
+    FUNCTION_WORDS
+        .iter()
+        .flat_map(|(words, _)| words.iter().copied())
+}
+
 /// The shortest word read as a typo at all.
 const TYPO_MIN: usize = 4;
 
@@ -115,6 +346,26 @@ mod tests {
 
     fn known(w: &str) -> bool {
         ["floor", "polished", "dodecahedron", "orange", "all", "tall"].contains(&w)
+    }
+
+    #[test]
+    fn function_words_have_one_class_each() {
+        let words: Vec<&str> = function_words().collect();
+        for w in &words {
+            assert_eq!(
+                words.iter().filter(|x| x == &w).count(),
+                1,
+                "{w} listed twice"
+            );
+        }
+        assert_eq!(word_class("about"), Some(WordClass::Hedge));
+        assert_eq!(word_class("not"), Some(WordClass::Negation));
+        assert_eq!(word_class("like"), Some(WordClass::Likeness));
+        assert_eq!(word_class("quite"), Some(WordClass::Degree));
+        assert_eq!(word_class("nearly"), Some(WordClass::Hedge));
+        assert!(word_class("not").is_some_and(WordClass::qualifies));
+        assert!(!word_class("the").is_some_and(WordClass::qualifies));
+        assert_eq!(word_class("staircase"), None);
     }
 
     #[test]

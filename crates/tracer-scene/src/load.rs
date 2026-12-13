@@ -301,6 +301,9 @@ fn report_phrase(p: &Phrase, at: &str, r: &mut Report, skip_noun: bool) {
     for (written, read) in &p.corrected {
         r.push(Kind::Warning, at, format!("read '{written}' as '{read}'"));
     }
+    for word in &p.noted {
+        r.push(Kind::NotYet, at, crate::lexicon::noted(word));
+    }
     let noun = if skip_noun { p.unknown_noun() } else { None };
     for word in &p.unknown {
         if Some(word.as_str()) != noun {

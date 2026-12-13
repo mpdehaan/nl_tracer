@@ -21,10 +21,11 @@ mod words;
 
 use patterns::{Amount, Cell, Fact, Found, Gap, Named, Place, Target};
 use size::Extent;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use tracer_scene::Understanding;
 use tracer_scene::color;
+use tracer_scene::lexicon::{self, WordClass};
 use tracer_scene::load::TYPICAL_SIZE;
 use tracer_scene::phrase::{self, ShapeWord};
 use tracer_scene::relation::{Beside, Side};
@@ -47,132 +48,21 @@ pub struct Reading {
     pub unread: Vec<(String, String)>,
 }
 
-/// Words that carry no meaning of their own in a scene description: they are
-/// never reported. Verbs of being and placing are here ("sits", "is placed",
-/// "we have"): where a thing is comes from the facts, not the verb.
-const NOISE: &[&str] = &[
-    "a",
-    "an",
-    "the",
-    "this",
-    "these",
-    "that",
-    "those",
-    "and",
-    "or",
-    "but",
-    "of",
-    "in",
-    "on",
-    "at",
-    "to",
-    "by",
-    "from",
-    "for",
-    "with",
-    "as",
-    "like",
-    "into",
-    "onto",
-    "upon",
-    "there",
-    "here",
-    "also",
-    "next",
-    "finally",
-    "then",
-    "so",
-    "just",
-    "very",
-    "really",
-    "exactly",
-    "about",
-    "approximately",
-    "roughly",
-    "around",
-    "right",
-    "each",
-    "every",
-    "all",
-    "whole",
-    "entire",
-    "neat",
-    "other",
-    "rest",
-    "except",
-    "exception",
-    "different",
-    "we",
-    "i",
-    "you",
-    "us",
-    "let",
-    "please",
-    "want",
-    "would",
-    "will",
-    "should",
-    "can",
-    "could",
-    "may",
-    "might",
-    "must",
-    "shall",
-    "not",
-    "imagine",
-    "be",
-    "have",
-    "do",
-    "make",
-    "put",
-    "place",
-    "add",
-    "create",
-    "show",
-    "arrange",
-    "form",
-    "hold",
-    "sit",
-    "stand",
-    "rest",
-    "lie",
-    "measure",
-    "shine",
-    "color",
-    "pattern",
-    "is",
-    "made",
-    "square",
-    "another",
-    "maybe",
-    "picture",
-    "image",
-    "organize",
-    "intersection",
-    "point",
-    "perhaps",
-    "exist",
-    "compose",
-    "where",
-    "when",
-    "while",
-    "up",
-    "seen",
-    "see",
-    "if",
-    "which",
-    "it",
-    "its",
-    "they",
-    "them",
-    "their",
-    "one",
-    "ones",
-];
+/// Each function word's class by its stem, so "sits" and "placed" are
+/// classed like "sit" and "place".
+static CLASS_BY_STEM: LazyLock<HashMap<String, WordClass>> = LazyLock::new(|| {
+    lexicon::function_words()
+        .filter_map(|w| Some((words::stem(w), lexicon::word_class(w)?)))
+        .collect()
+});
 
-/// The stems of the noise words, so every form is noise ("arranged", "measures").
-static NOISE_STEMS: LazyLock<HashSet<String>> =
-    LazyLock::new(|| NOISE.iter().map(|w| words::stem(w)).collect());
+/// The class of a word token, as written or by its stem.
+fn class_of(t: &Token) -> Option<WordClass> {
+    let Token::Word { text, stem } = t else {
+        return None;
+    };
+    lexicon::word_class(text).or_else(|| CLASS_BY_STEM.get(stem).copied())
+}
 
 /// Words that name the camera.
 const CAMERA: &[&str] = &["camera", "view", "viewer"];
@@ -340,10 +230,9 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
 
 /// Every word tracer's prose reading knows, as written in its tables.
 fn vocabulary() -> impl Iterator<Item = &'static str> {
-    let tables = [
-        NOISE, CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY, GENERIC, ORDINAL,
-    ];
+    let tables = [CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY, GENERIC, ORDINAL];
     phrase::words()
+        .chain(lexicon::function_words())
         .chain(tables.into_iter().flatten().copied())
         .chain(patterns::words())
 }
@@ -375,19 +264,18 @@ fn is_word(w: &str) -> bool {
 
 /// A word that says how something looks: a color, material, finish or size.
 fn is_look_word(w: &str) -> bool {
-    if NOISE.contains(&w) || phrase::is_filler(w) || words::stem(w) == "be" {
+    if lexicon::word_class(w).is_some() || words::stem(w) == "be" {
         return false;
     }
     let p = phrase::read(w);
     p.unknown.is_empty() && p.shape.is_none()
 }
 
+/// Whether a token carries no meaning of its own: a comma or a function
+/// word ("the", "of", "and"). Words that qualify ("about", "not") are noise
+/// for matching but are reported when nothing used them.
 fn is_noise(t: &Token) -> bool {
-    match t {
-        Token::Word { text, stem } => NOISE.contains(&text.as_str()) || NOISE_STEMS.contains(stem),
-        Token::Comma => true,
-        _ => false,
-    }
+    *t == Token::Comma || class_of(t).is_some()
 }
 
 impl Reader<'_> {
@@ -408,7 +296,24 @@ impl Reader<'_> {
             self.attach(here, f, &mentions, tokens, &used);
         }
         self.attach_leftovers(tokens, &mut used, &mentions);
+        let in_mention = |i: usize| mentions.iter().any(|m| (m.start..m.end).contains(&i));
+        let unused = |i: usize| !used[i] && !in_mention(i);
+        for (i, t) in tokens.iter().enumerate() {
+            if unused(i) && class_of(t).is_some_and(WordClass::qualifies) {
+                let word = t.text().unwrap_or_default();
+                let line = format!("{} in \"{text}\"", lexicon::noted(word));
+                self.r.push(Kind::NotYet, here, line);
+            }
+        }
+        let mut things: Vec<String> = Vec::new();
         for run in leftover_runs(tokens, &used, &mentions) {
+            for thing in run.split(' ').filter(|w| is_unknown_thing(w)) {
+                if !things.iter().any(|t| t == thing) {
+                    things.push(thing.to_string());
+                    let line = format!("'{thing}': a thing tracer doesn't know yet, in \"{text}\"");
+                    self.r.push(Kind::Unknown, here, line);
+                }
+            }
             self.r.push(
                 Kind::Unknown,
                 here,
@@ -1687,6 +1592,12 @@ fn crosses_noun(tokens: &[Token], from: usize, to: usize) -> bool {
         .any(|t| t.text().is_some_and(|w| noun_kind(w) == NounKind::Shape))
 }
 
+/// Whether a word names a physical thing (by the dictionary) that tracer has
+/// no word for: "staircase", "kid".
+fn is_unknown_thing(w: &str) -> bool {
+    !is_word(w) && tracer_scene::dictionary::is_thing(w)
+}
+
 /// Runs of words neither a fact nor a mention used, and that carry meaning.
 fn leftover_runs(tokens: &[Token], used: &[bool], mentions: &[Mention]) -> Vec<String> {
     let in_mention = |i: usize| mentions.iter().any(|m| (m.start..m.end).contains(&i));
@@ -2107,6 +2018,23 @@ mod tests {
         // Sentences naming nothing tracer knows are unread whole.
         assert_eq!(reading.unread.len(), 2, "{:?}", reading.unread);
         assert_eq!(reading.objects.len(), 1);
+    }
+
+    #[test]
+    fn unknown_things_and_qualifying_words_are_reported_by_kind() {
+        let (_, r) = read_text("A red cube with a staircase behind it. A blue cube, not glossy.");
+        assert!(
+            r.of(Kind::Unknown).any(|e| e
+                .message
+                .contains("'staircase': a thing tracer doesn't know yet")),
+            "{r}"
+        );
+        assert!(
+            r.of(Kind::NotYet).any(|e| e
+                .message
+                .contains("'not' (a negation): noted, not used yet")),
+            "{r}"
+        );
     }
 
     /// The value of one key of the object named `name`.

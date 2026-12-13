@@ -11,6 +11,7 @@
 use super::words::{Token, stem};
 use std::sync::LazyLock;
 use tracer_scene::color;
+use tracer_scene::lexicon::{self, WordClass};
 use tracer_scene::relation::Side;
 use tracer_scene::units;
 
@@ -588,44 +589,6 @@ fn look(s: &[Slot]) -> Option<Fact> {
     }
 }
 
-/// Words skipped between the words of a phrasing: they carry nothing there.
-const SKIP: &[&str] = &[
-    "a",
-    "an",
-    "the",
-    "be",
-    "maybe",
-    "perhaps",
-    "it",
-    "its",
-    "their",
-    "them",
-    "they",
-    "each",
-    "exactly",
-    "about",
-    "approximately",
-    "roughly",
-    "around",
-    "just",
-    "right",
-    "very",
-    "will",
-    "would",
-    "should",
-    "can",
-    "could",
-    "may",
-    "might",
-    "must",
-    "shall",
-    "all",
-    "so",
-    "that",
-    "is",
-    "and",
-];
-
 /// One position of a phrasing: a word (any of its alternatives), a word that
 /// may be left out, or a value.
 enum Item {
@@ -715,12 +678,13 @@ fn matches(
     Some((end, slots))
 }
 
+/// Whether a phrasing may step over this token between its own words.
 fn is_skippable(t: &Token) -> bool {
     match t {
         Token::Comma => true,
-        Token::Word { stem, text } => {
-            SKIP.contains(&stem.as_str()) || SKIP.contains(&text.as_str())
-        }
+        Token::Word { stem, text } => [text, stem]
+            .iter()
+            .any(|w| lexicon::word_class(w).is_some_and(WordClass::can_skip)),
         _ => false,
     }
 }
@@ -1030,7 +994,6 @@ pub fn words() -> impl Iterator<Item = &'static str> {
         .iter()
         .flat_map(|(text, _)| text.split(|c: char| c.is_whitespace() || "[]|".contains(c)))
         .filter(|w| !w.is_empty() && !w.starts_with('{'))
-        .chain(SKIP.iter().copied())
 }
 
 #[cfg(test)]

@@ -524,9 +524,17 @@ sketch, voxel) but only realistic is built. To add: `variation`,
 
 ## 11. When a word isn't understood
 
-- **Typos** are corrected when exactly one known word is one letter away and
-  the word is at least five letters long ("polishd" → polished). The report
-  says so as a warning.
+- **Typos** are corrected when the word is not English, exactly one known
+  word is one edit away, and the word is at least four letters long
+  ("polishd" → polished). Real English words are never corrected ("range"
+  stays "range"); English comes from the bundled Open English WordNet. The
+  report says so as a warning.
+- **Words that qualify** what is said (hedges such as "about", degrees such
+  as "slightly", "not", "except", "like") are reported as "noted, not used
+  yet" until tracer gives them a meaning.
+- **Things tracer has no word for** are named as such when the dictionary's
+  most common sense of the noun is a physical thing ("'staircase': a thing
+  tracer doesn't know yet").
 - **Unknown words and keys** are reported with the closest known words
   ("'colr' (did you mean 'color'?)"). Nothing is guessed silently.
 - **Unknown nouns** become pink placeholder boxes, named after the noun.
