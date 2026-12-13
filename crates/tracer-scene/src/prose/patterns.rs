@@ -10,6 +10,7 @@
 
 use super::words::{Token, stem};
 use crate::color;
+use crate::relation::Side;
 use crate::units;
 use std::sync::LazyLock;
 
@@ -49,6 +50,11 @@ pub enum Fact {
     /// "No red ball and blue ball are adjacent": taken literally only one color
     /// could be used, so it is read as alternating colors.
     NotAdjacent,
+    /// Beside another thing ("to the right of the grid"), or with no thing
+    /// named ("off to the right"), beside what came before.
+    Beside(Side, Option<Named>),
+    /// The space between things beside each other.
+    Gap(Gap),
     /// Where the camera looks: a place, or "the grid" (a noun's stem).
     LookAt(Target),
     /// Where the camera is: "from (0, 4, 8)".
@@ -75,6 +81,14 @@ pub struct Named {
 pub enum Amount {
     Exact(f64),
     Vague(f64),
+}
+
+/// Space between two things: a length, or a share of a grid's spacing
+/// ("half the distance between the balls").
+#[derive(Clone, Debug, PartialEq)]
+pub enum Gap {
+    Length(f64),
+    Spacing(f64, Named),
 }
 
 /// Guesses for vague comparisons: times the size of what is compared.
@@ -276,6 +290,37 @@ const PHRASINGS: &[(&str, Make)] = &[
         relative(Amount::Vague(SMALLER), named(s, 0))
     }),
     ("smaller", |_| relative(Amount::Vague(SMALLER), None)),
+    // Beside. "the" and "a" are skipped wherever they fall.
+    (
+        "[off] [over] [out] to right of {thing} [all] [way] [on|to] [right] [side]",
+        |s| beside(Side::Right, s),
+    ),
+    (
+        "[off] [over] [out] to left of {thing} [all] [way] [on|to] [left] [side]",
+        |s| beside(Side::Left, s),
+    ),
+    ("[off] [over] [out] to right [side]", |s| {
+        beside(Side::Right, s)
+    }),
+    ("[off] [over] [out] to left [side]", |s| {
+        beside(Side::Left, s)
+    }),
+    ("right of {thing}", |s| beside(Side::Right, s)),
+    ("left of {thing}", |s| beside(Side::Left, s)),
+    ("in front of {thing}", |s| beside(Side::Front, s)),
+    ("behind|beyond {thing}", |s| beside(Side::Behind, s)),
+    ("in back of {thing}", |s| beside(Side::Behind, s)),
+    (
+        "by [about] {num} [of] distance|spacing|gap|space between {thing}",
+        |s| match (s.first()?, named(s, 1)) {
+            (Slot::Num(k), Some(n)) => Some(Fact::Gap(Gap::Spacing(*k, n))),
+            _ => None,
+        },
+    ),
+    ("by [about] {len}", |s| match s.first()? {
+        Slot::Len(m) => Some(Fact::Gap(Gap::Length(*m))),
+        _ => None,
+    }),
     // Color rules.
     (
         "in each|every [of] [the] [four] corner [be] {color}",
@@ -328,6 +373,10 @@ fn num(s: &[Slot], i: usize) -> Option<f64> {
         Slot::Num(v) | Slot::Mult(v) => Some(*v),
         _ => None,
     }
+}
+
+fn beside(side: Side, s: &[Slot]) -> Option<Fact> {
+    Some(Fact::Beside(side, named(s, 0)))
 }
 
 fn relative(amount: Amount, than: Option<Named>) -> Option<Fact> {
@@ -665,9 +714,10 @@ fn read_slot(kind: &str, tokens: &[Token], used: &[bool], i: usize) -> Option<(S
                         | "bigger"
                         | "larger"
                         | "smaller"
-                ) || super::MIDDLE.contains(&text)
-                {
-                } else if super::is_look_word(text) {
+                        | "last"
+                        | "first"
+                ) {
+                } else if super::is_look_word(text) || super::MIDDLE.contains(&text) {
                     words.push(text.to_string());
                 } else {
                     break;

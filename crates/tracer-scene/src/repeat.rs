@@ -13,6 +13,17 @@ const GRID_KEYS: &[&str] = &["grid", "of", "color", "colour", "cells", "at", "na
 const SPACING_PER_SIZE: f64 = 2.5;
 /// Spacing when neither is given.
 const TYPICAL_SPACING: f64 = 1.0;
+/// The spacing of a grid whose spacing is not given: from its members' size
+/// when that is given.
+pub(crate) fn spacing_for(size: Option<f64>) -> f64 {
+    size.map_or(TYPICAL_SPACING, |s| s * SPACING_PER_SIZE)
+}
+
+/// The size of a grid's members whose size is not given: from the spacing.
+pub(crate) fn member_size(spacing: Option<f64>) -> f64 {
+    spacing.unwrap_or(TYPICAL_SPACING) / SPACING_PER_SIZE
+}
+
 /// Keys that give a member's size.
 const SIZE_KEYS: &[&str] = &["size", "radius", "diameter", "width", "height", "depth"];
 
@@ -91,7 +102,7 @@ pub fn expand_grid(
         }
     };
     if !has_size {
-        let size = spacing.0.min(spacing.1) / SPACING_PER_SIZE;
+        let size = member_size(Some(spacing.0.min(spacing.1)));
         r.push(
             Kind::Invented,
             here("size"),

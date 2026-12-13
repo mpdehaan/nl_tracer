@@ -218,7 +218,10 @@ The prose parser produces these, and they can be written directly:
 ```
 
 `on`, `under`, `above`/`below` (`by:` a distance), `in`/`inside`, `left_of`/`right_of`
-(camera-relative unless `relative_to:` says otherwise), `in_front_of`/`behind`,
+(camera-relative unless `relative_to:` says otherwise), `in_front_of`/`behind`
+(✅ these four: the thing rests on the floor beside the other, centered on
+it, `by:` apart, 0.5 m when not given, moved farther until it cuts into
+nothing; a grid's name covers all its cells),
 `next_to`/`near`, `between: [a, b]`, `around: {object:, count:, radius:}`,
 `against` (touching a wall), `attached_to`/`held_by` (parts), `intersecting`,
 `facing`, `stacked_on`. Solved as constraints (M2): hard ones first, then soft
@@ -259,8 +262,10 @@ large as", "the size of"; vague ones ("larger", "much larger") are guesses,
 made only with best effort. Color rules ✅: "the one in each corner being
 red"; "no red ball and blue ball are adjacent" (impossible taken literally) is
 read as a checkerboard, with a note. A thing named before its grid ("a gold
-ball in the middle of a grid") is the grid's middle. Relations ("to the right
-of") next.
+ball in the middle of a grid") is the grid's middle. Beside ✅: "to the right
+of the grid", "off to the left", "in front of", "behind", "by 2 m", "by half
+the distance between the balls"; with no thing named, beside what came
+before.
 
 ---
 

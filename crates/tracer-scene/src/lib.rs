@@ -12,6 +12,7 @@ pub mod load;
 pub mod node;
 pub mod phrase;
 pub mod prose;
+pub mod relation;
 pub mod repeat;
 pub mod report;
 pub mod solids;

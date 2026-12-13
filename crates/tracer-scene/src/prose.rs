@@ -21,9 +21,10 @@ mod words;
 use crate::load::TYPICAL_SIZE;
 use crate::node::Node;
 use crate::phrase::{self, ShapeWord};
+use crate::relation::Side;
 use crate::report::{Kind, Report};
 use crate::{color, units};
-use patterns::{Amount, Cell, Fact, Found, Named, Place, Target};
+use patterns::{Amount, Cell, Fact, Found, Gap, Named, Place, Target};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 use words::Token;
@@ -171,6 +172,11 @@ const NOISE: &[&str] = &[
     "square",
     "another",
     "maybe",
+    "picture",
+    "image",
+    "organize",
+    "intersection",
+    "point",
     "perhaps",
     "exist",
     "compose",
@@ -263,7 +269,17 @@ struct Draft {
     /// A size given as times another thing's ("50% larger than the gold
     /// sphere"), worked out once everything is read.
     relative: Option<(f64, Referent)>,
+    /// Beside another thing, and how far from it.
+    beside: Option<(Side, Referent, Option<By>)>,
     group: Option<Group>,
+}
+
+/// The space between things beside each other: meters, or a share of a
+/// grid's spacing (the grid's draft), worked out once everything is read.
+#[derive(Clone, Copy)]
+enum By {
+    Length(f64),
+    Spacing(f64, usize),
 }
 
 impl Draft {
@@ -600,9 +616,22 @@ impl Reader<'_> {
                 return Referent::Draft(g);
             }
         }
-        // A grid named earlier in this sentence whose members are not named
-        // yet: "a grid of spheres", "a grid made up of twenty-five spheres".
-        if let Some(Referent::Draft(g)) = earlier.iter().rev().map(|m| m.referent).find(|r| matches!(r, Referent::Draft(d) if self.drafts[*d].group.is_some() && self.drafts[*d].noun.is_empty())) {
+        // A grid whose members are not named yet: named earlier in this
+        // sentence ("a grid of spheres", "a grid made up of twenty-five
+        // spheres"), or in an earlier one when many are named ("to the right
+        // of this grid. This is a grid of rubber balls").
+        let unnamed = |r: &Referent| matches!(r, Referent::Draft(d) if self.drafts[*d].group.is_some() && self.drafts[*d].noun.is_empty());
+        let many = plural || count.is_some_and(|n| n > 1.0);
+        let waiting = earlier
+            .iter()
+            .rev()
+            .map(|m| m.referent)
+            .find(unnamed)
+            .or(self
+                .last_group()
+                .map(Referent::Draft)
+                .filter(|r| many && unnamed(r)));
+        if let Some(Referent::Draft(g)) = waiting {
             self.drafts[g].noun = noun;
             if let (Some(n), Some(group)) = (count, self.drafts[g].group.as_mut()) {
                 group.count = Some(n as usize);
@@ -628,6 +657,7 @@ impl Reader<'_> {
             at: None,
             scale: None,
             relative: None,
+            beside: None,
             group,
         });
         self.drafts.len() - 1
@@ -636,20 +666,41 @@ impl Reader<'_> {
     /// The thing a comparison names: a grid cell described by its words ("the
     /// gold sphere"), else the latest thing of that kind with those words.
     fn find(&self, named: &Named) -> Option<Referent> {
-        let same_kind = |noun: &str| same_kind(noun, &named.noun);
-        let has = |words: &[String]| named.words.iter().all(|w| words.contains(w));
+        if noun_kind(&named.noun) == NounKind::Group {
+            return self.last_group().map(Referent::Draft);
+        }
+        let (middle, words): (Vec<&String>, Vec<&String>) = named
+            .words
+            .iter()
+            .partition(|w| MIDDLE.contains(&w.as_str()));
+        if !middle.is_empty()
+            && let Some(g) = self.group_of(&named.noun)
+        {
+            return Some(Referent::Cell(g, Cell::Center));
+        }
+        let has = |of: &[String]| words.iter().all(|w| of.contains(w));
         let cell = self.drafts.iter().enumerate().rev().find_map(|(d, draft)| {
-            let g = draft.group.as_ref().filter(|_| same_kind(&draft.noun))?;
+            let g = draft
+                .group
+                .as_ref()
+                .filter(|_| same_kind(&draft.noun, &named.noun))?;
             let (cell, _) = g
                 .cells
                 .iter()
-                .find(|(_, c)| !named.words.is_empty() && has(&c.words))?;
+                .find(|(_, c)| !words.is_empty() && has(&c.words))?;
             Some(Referent::Cell(d, *cell))
         });
+        // A grid's colors describe its members: "the last red sphere".
+        let described = |d: &Draft| {
+            let colors = d.group.as_ref().map_or(&[][..], |g| &g.colors[..]);
+            words
+                .iter()
+                .all(|w| d.words.contains(w) || colors.contains(w))
+        };
         cell.or_else(|| {
             self.drafts
                 .iter()
-                .rposition(|d| same_kind(&d.noun) && has(&d.words))
+                .rposition(|d| same_kind(&d.noun, &named.noun) && described(d))
                 .map(Referent::Draft)
         })
     }
@@ -752,9 +803,18 @@ impl Reader<'_> {
             | Fact::Alternating
             | Fact::NotAdjacent
             | Fact::Corners(_) => {
+                // "a five by five square ... we have a ball": with no grid
+                // named, the shape makes the thing a grid of itself.
+                let repeated = || match f.fact {
+                    Fact::Grid(..) => {
+                        self.target(f.start, mentions, |r| matches!(r, Referent::Draft(_)))
+                    }
+                    _ => None,
+                };
                 let Some(Referent::Draft(d)) = self
                     .target(f.start, mentions, is_group)
                     .or(self.last_group().map(Referent::Draft))
+                    .or_else(repeated)
                 else {
                     self.not_understood(here, &tokens[f.start..f.end]);
                     return;
@@ -818,6 +878,57 @@ impl Reader<'_> {
                 _ => self.not_understood(here, &tokens[f.start..f.end]),
             },
             Fact::Relative(..) => self.compare(here, f, mentions, tokens, used),
+            Fact::Beside(side, than) => {
+                let other = match than {
+                    Some(named) => match self.find(named) {
+                        Some(found) => Some(found),
+                        // "to the right of this grid", before the grid is described.
+                        None if noun_kind(&named.noun) == NounKind::Group => Some(Referent::Draft(
+                            self.add(here, String::new(), Some(Group::default())),
+                        )),
+                        None => return self.not_understood(here, &tokens[f.start..f.end]),
+                    },
+                    None => None,
+                };
+                let subject = self.target_of(f, tokens, used, mentions, |r| {
+                    matches!(r, Referent::Draft(_)) && Some(r) != other
+                });
+                let Some(Referent::Draft(d)) = subject else {
+                    return self.not_understood(here, &tokens[f.start..f.end]);
+                };
+                // "off to the right": of what came before.
+                let other = other.or_else(|| {
+                    self.drafts
+                        .iter()
+                        .enumerate()
+                        .rposition(|(e, _)| e != d)
+                        .map(Referent::Draft)
+                });
+                match other {
+                    Some(o) => self.drafts[d].beside = Some((*side, o, None)),
+                    None => self.not_understood(here, &tokens[f.start..f.end]),
+                }
+            }
+            Fact::Gap(gap) => {
+                let by = match gap {
+                    Gap::Length(m) => Some(By::Length(*m)),
+                    Gap::Spacing(k, named) => match self.find(named) {
+                        Some(Referent::Draft(g)) if self.drafts[g].group.is_some() => {
+                            Some(By::Spacing(*k, g))
+                        }
+                        _ => None,
+                    },
+                };
+                let last = self.drafts.iter().rposition(|d| d.beside.is_some());
+                match (by, last) {
+                    (Some(by), Some(d)) => {
+                        if let Some(b) = self.drafts[d].beside.as_mut() {
+                            b.2 = Some(by);
+                        }
+                    }
+                    _ => self.not_understood(here, &tokens[f.start..f.end]),
+                }
+            }
             // A cell no mention claimed: "in the middle of it is a grid".
             Fact::Cell(_) => self.not_understood(here, &tokens[f.start..f.end]),
         }
@@ -944,7 +1055,24 @@ impl Reader<'_> {
         let objects = drafts
             .iter()
             .zip(&names)
-            .filter_map(|(d, name)| draft_node(d, name, understanding, r))
+            .filter_map(|(d, name)| {
+                let (path, mut node) = draft_node(d, name, understanding, r)?;
+                if let (Some((side, other, by)), Node::Map(fields)) = (d.beside, &mut node) {
+                    let mut to = vec![(
+                        "object".to_string(),
+                        Node::Str(name_of(&drafts, &names, other, understanding)),
+                    )];
+                    if let Some(by) = by {
+                        let meters = match by {
+                            By::Length(m) => m,
+                            By::Spacing(k, g) => k * spacing_of(&drafts[g]),
+                        };
+                        to.push(("by".into(), Node::Num(tidy(meters))));
+                    }
+                    fields.push((side.key().into(), Node::Map(to)));
+                }
+                Some((path, node))
+            })
             .collect();
         let camera = camera.map(|c| {
             let mut fields = Vec::new();
@@ -992,6 +1120,54 @@ fn names(drafts: &[Draft]) -> Vec<String> {
     names
 }
 
+/// The name a thing goes by in the keys: a grid cell is "sphere 3,3".
+fn name_of(
+    drafts: &[Draft],
+    names: &[String],
+    r: Referent,
+    understanding: Understanding,
+) -> String {
+    match r {
+        Referent::Cell(d, cell) => {
+            let shape = drafts[d]
+                .group
+                .as_ref()
+                .and_then(|g| grid_shape(g, understanding));
+            match (cell, shape) {
+                (Cell::At(row, column), _) => format!("{} {row},{column}", names[d]),
+                (Cell::Center, Some((rows, columns))) => {
+                    format!("{} {},{}", names[d], rows.div_ceil(2), columns.div_ceil(2))
+                }
+                (Cell::Center, None) => names[d].clone(),
+            }
+        }
+        Referent::Draft(d) => names[d].clone(),
+        _ => String::new(),
+    }
+}
+
+/// A grid's spacing: as given, or as the grid's reader will choose it.
+fn spacing_of(d: &Draft) -> f64 {
+    d.group
+        .as_ref()
+        .and_then(|g| g.spacing)
+        .unwrap_or_else(|| crate::repeat::spacing_for(d.size))
+}
+
+/// Rows and columns: said, from a square count ("twenty-five"), or guessed
+/// with best effort.
+fn grid_shape(g: &Group, understanding: Understanding) -> Option<(usize, usize)> {
+    given_shape(g).or((understanding == Understanding::BestEffort).then_some(GUESSED_GRID))
+}
+
+fn given_shape(g: &Group) -> Option<(usize, usize)> {
+    g.shape.or_else(|| {
+        let n = g.count?;
+        let side = (n as f64).sqrt().round() as usize;
+        (side * side == n).then_some((side, side))
+    })
+}
+
 /// A place where it is used as an exact point (the camera).
 fn exact(p: &Place) -> Node {
     let v = match p {
@@ -1030,12 +1206,7 @@ fn draft_node(
         push_common(&mut fields, d);
         return Some((d.path.clone(), Node::Map(fields)));
     };
-    let shape = g.shape.or_else(|| {
-        let n = g.count?;
-        let side = (n as f64).sqrt().round() as usize;
-        (side * side == n).then_some((side, side))
-    });
-    let shape = match shape {
+    let shape = match given_shape(g) {
         None if understanding == Understanding::BestEffort => {
             let (rows, columns) = GUESSED_GRID;
             r.push(
@@ -1134,7 +1305,13 @@ fn tidy(x: f64) -> f64 {
 
 /// How large a thing is, in meters across: as given, or typical.
 fn size_of(drafts: &[Draft], r: Referent) -> f64 {
-    let own = |d: &Draft| d.size.unwrap_or(TYPICAL_SIZE) * d.scale.unwrap_or(1.0);
+    let own = |d: &Draft| {
+        let typical = match &d.group {
+            Some(g) => crate::repeat::member_size(g.spacing),
+            None => TYPICAL_SIZE,
+        };
+        d.size.unwrap_or(typical) * d.scale.unwrap_or(1.0)
+    };
     match r {
         Referent::Draft(d) => own(&drafts[d]),
         Referent::Cell(d, cell) => {
@@ -1399,6 +1576,106 @@ mod tests {
         assert_eq!(
             reading.objects[0].1.get("of"),
             Some(&Node::Str("ball".into())),
+            "{r}"
+        );
+    }
+
+    fn beside(reading: &Reading, name: &str, key: &str) -> Option<Node> {
+        reading
+            .objects
+            .iter()
+            .find(|(_, o)| o.get("name") == Some(&Node::Str(name.into())))
+            .and_then(|(_, o)| o.get(key).cloned())
+    }
+
+    fn to(object: &str, by: Option<f64>) -> Option<Node> {
+        let mut fields = vec![("object".to_string(), Node::Str(object.into()))];
+        if let Some(m) = by {
+            fields.push(("by".into(), num(m)));
+        }
+        Some(Node::Map(fields))
+    }
+
+    #[test]
+    fn things_beside_other_things() {
+        for (text, key) in [
+            (
+                "A red sphere. A cube to the right of the sphere.",
+                "right_of",
+            ),
+            (
+                "A red sphere. A cube sits off to the left of the red sphere.",
+                "left_of",
+            ),
+            (
+                "A red sphere. In front of the sphere is a cube.",
+                "in_front_of",
+            ),
+            ("A red sphere. There is a cube behind the sphere.", "behind"),
+        ] {
+            let (reading, r) = read_text(text);
+            assert_eq!(
+                beside(&reading, "cube", key),
+                to("sphere", None),
+                "{text}\n{r}"
+            );
+        }
+        // With no thing named, beside what came before.
+        let (reading, r) = read_text("A 5x5 grid of spheres. An ice cube stands off to the right.");
+        assert_eq!(
+            beside(&reading, "cube", "right_of"),
+            to("sphere", None),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn how_far_beside() {
+        let (reading, r) = read_text("A sphere. A cube to the right of the sphere by 2 meters.");
+        assert_eq!(
+            beside(&reading, "cube", "right_of"),
+            to("sphere", Some(2.0)),
+            "{r}"
+        );
+        // A share of a grid's spacing, beside its middle cell.
+        let (reading, r) = read_text(
+            "A 5x5 grid of balls, 2 m apart. Over to the right of the center ball by about half the distance between the balls there is an ice cube.",
+        );
+        assert_eq!(
+            beside(&reading, "cube", "right_of"),
+            to("ball 3,3", Some(1.0)),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_grid_named_before_it_is_described() {
+        let (reading, r) = read_text(
+            "There's a block of ice to the right of this grid. This is a five by five grid, composed of rubber balls.",
+        );
+        assert_eq!(
+            beside(&reading, "block", "right_of"),
+            to("ball", None),
+            "{r}"
+        );
+        assert_eq!(reading.objects.len(), 2, "{r}");
+    }
+
+    #[test]
+    fn a_grid_shape_with_no_grid_named_repeats_the_thing() {
+        let (reading, r) = read_text(
+            "There is a five by five square, at the intersection of each square point we have a ball, and the balls are red and blue.",
+        );
+        let grid = &reading.objects[0].1;
+        assert_eq!(
+            grid.get("grid").and_then(|g| g.get("rows")),
+            Some(&num(5.0)),
+            "{r}"
+        );
+        assert_eq!(
+            grid.get("color")
+                .map(|c| matches!(c, Node::List(l) if l.len() == 2)),
+            Some(true),
             "{r}"
         );
     }
