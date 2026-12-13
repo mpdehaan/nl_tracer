@@ -8,7 +8,7 @@
 # understood. It only goes up.
 
 reference: 01_grid_spheres.yml
-minimum: 0
+minimum: 80
 
 same:
   # Concise.

@@ -289,7 +289,7 @@ pub const VOCABULARY: &[&str] = &[
     "border",
 ];
 
-fn shape_word(w: &str) -> Option<ShapeWord> {
+pub(crate) fn shape_word(w: &str) -> Option<ShapeWord> {
     Some(match w {
         "sphere" | "spheres" | "ball" | "balls" | "orb" | "orbs" | "globe" => ShapeWord::Sphere,
         "box" | "boxes" | "block" | "blocks" | "slab" | "crate" => ShapeWord::Box,

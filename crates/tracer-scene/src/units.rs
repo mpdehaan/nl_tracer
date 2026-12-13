@@ -21,8 +21,41 @@ pub fn number_word(w: &str) -> Option<f64> {
         "eleven" => 11.0,
         "twelve" => 12.0,
         "dozen" => 12.0,
+        "thirteen" => 13.0,
+        "fourteen" => 14.0,
+        "fifteen" => 15.0,
+        "sixteen" => 16.0,
+        "seventeen" => 17.0,
+        "eighteen" => 18.0,
+        "nineteen" => 19.0,
+        "twenty" => 20.0,
+        "thirty" => 30.0,
+        "forty" => 40.0,
+        "fifty" => 50.0,
+        "sixty" => 60.0,
+        "seventy" => 70.0,
+        "eighty" => 80.0,
+        "ninety" => 90.0,
+        "hundred" => 100.0,
         _ => return None,
     })
+}
+
+/// "first" → 1, "third" → 3, "3rd" → 3.
+pub fn ordinal_word(w: &str) -> Option<usize> {
+    const ORDINALS: [&str; 12] = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "tenth", "eleventh", "twelfth",
+    ];
+    if let Some(i) = ORDINALS.iter().position(|o| *o == w) {
+        return Some(i + 1);
+    }
+    let digits = w
+        .strip_suffix("st")
+        .or_else(|| w.strip_suffix("nd"))
+        .or_else(|| w.strip_suffix("rd"))
+        .or_else(|| w.strip_suffix("th"))?;
+    digits.parse().ok().filter(|&n| n > 0)
 }
 
 fn length_unit(u: &str) -> Option<f64> {

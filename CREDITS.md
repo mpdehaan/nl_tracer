@@ -27,6 +27,7 @@ All permissive and GPLv3-compatible. Direct dependencies:
 | rayon | MIT OR Apache-2.0 | parallel rendering |
 | png | MIT OR Apache-2.0 | PNG output |
 | saphyr | MIT OR Apache-2.0 | YAML parsing |
+| rust-stemmers | MIT / BSD-3-Clause | word stems for prose reading (Snowball English) |
 
 Transitive: adler2, arraydeque, autocfg, bitflags, cfg-if, core_detect,
 crc32fast, crossbeam-deque/epoch/utils, either, fdeflate, flate2, hashbrown,
@@ -40,6 +41,9 @@ unicode-ident: (MIT OR Apache-2.0) AND Unicode-3.0.
 
 | Where | Method | Source |
 |---|---|---|
+| `prose/words.rs` | Word stems (English Snowball, the revised Porter stemmer), through the rust-stemmers crate | Porter, "An algorithm for suffix stripping", Program 1980; Porter, "Snowball: A language for stemming algorithms" (snowballstem.org, 2001) |
+| `prose/words.rs` | Typo correction by edit distance (insertions, deletions, substitutions, transpositions) against the known vocabulary | Damerau, "A technique for computer detection and correction of spelling errors", CACM 1964; Levenshtein 1966; candidate generation as in Norvig, "How to Write a Spelling Corrector" (essay, 2007) |
+| `prose.rs`, `prose/patterns.rs` | Reading prose by filling slots of facts from phrasing tables, with mentions resolved to things met before | slot filling in the spirit of frame-based understanding (Minsky, "A Framework for Representing Knowledge", 1974); the tables and rules are original |
 | `render.rs` | Path tracing (Monte Carlo solution of the rendering equation) | Kajiya, "The Rendering Equation", SIGGRAPH 1986 |
 | `render.rs` | Multiple importance sampling, power heuristic | Veach & Guibas, "Optimally Combining Sampling Techniques for Monte Carlo Rendering", SIGGRAPH 1995; Veach, PhD thesis, Stanford 1997 |
 | `render.rs` | Hero wavelength spectral sampling | Wilkie, Nawaz, Droske, Weidlich, Hanika, "Hero Wavelength Spectral Sampling", EGSR 2014 |

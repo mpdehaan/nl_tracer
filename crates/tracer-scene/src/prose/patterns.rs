@@ -1,0 +1,702 @@
+//! What prose says, found by phrasing tables: each kind of fact (a grid's
+//! shape, a size, a spacing, a place, colors, which cell, a scale, where the
+//! camera looks) lists the ways people say it, and a phrasing matches
+//! anywhere in a sentence, in any tense or voice, because words compare by
+//! stem and words that carry nothing ("the", "is", "exactly") are skipped.
+//!
+//! A phrasing is words separated by spaces: `a|b` either word, `[x] [y]` words
+//! that may be left out, `{slot}` a value (see `Slot`). Phrasings are written
+//! in plain words and stemmed when first used.
+
+use super::words::{Token, stem};
+use crate::color;
+use crate::units;
+use std::sync::LazyLock;
+
+/// A place in prose. "the origin" and "x 3, z 1" are on the floor; a point
+/// with three numbers is exact.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Floor(f64, f64),
+    Exact([f64; 3]),
+}
+
+/// Which member of a group: "the middle one", "row 3, column 3".
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cell {
+    Center,
+    At(usize, usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fact {
+    Grid(usize, usize),
+    /// Across, in meters.
+    Size(f64),
+    Spacing(f64),
+    At(Place),
+    /// Colors that alternate over a group.
+    Colors(Vec<String>),
+    /// Words that only confirm an alternating pattern ("like a checkerboard").
+    Alternating,
+    Cell(Cell),
+    Scale(f64),
+    /// Where the camera looks: a place, or "the grid" (a noun's stem).
+    LookAt(Target),
+    /// Where the camera is: "from (0, 4, 8)".
+    From(Place),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    Place(Place),
+    Thing(String),
+}
+
+/// A fact and the tokens it was read from.
+pub struct Found {
+    pub fact: Fact,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Clone, Debug)]
+enum Slot {
+    Len(f64),
+    Count(usize),
+    Num(f64),
+    Place(Place),
+    Colors(Vec<String>),
+    Mult(f64),
+    Ordinal(usize),
+    Target(Target),
+}
+
+type Make = fn(&[Slot]) -> Option<Fact>;
+
+fn len(s: &[Slot], i: usize) -> Option<f64> {
+    match s.get(i)? {
+        Slot::Len(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn count(s: &[Slot], i: usize) -> Option<usize> {
+    match s.get(i)? {
+        Slot::Count(v) | Slot::Ordinal(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn mult(s: &[Slot], i: usize) -> Option<f64> {
+    match s.get(i)? {
+        Slot::Mult(v) => Some(*v),
+        Slot::Num(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn place(s: &[Slot], i: usize) -> Option<Place> {
+    match s.get(i)? {
+        Slot::Place(p) => Some(p.clone()),
+        _ => None,
+    }
+}
+
+/// The phrasings of each fact.
+const PHRASINGS: &[(&str, Make)] = &[
+    // A grid's shape.
+    (
+        "{count} by|x {count} [grid|square|array|arrangement]",
+        |s| Some(Fact::Grid(count(s, 0)?, count(s, 1)?)),
+    ),
+    ("{count} row [and|of|by] {count} [column|each|wide]", |s| {
+        Some(Fact::Grid(count(s, 0)?, count(s, 1)?))
+    }),
+    ("{count} wide and|by {count} deep|long", |s| {
+        Some(Fact::Grid(count(s, 1)?, count(s, 0)?))
+    }),
+    ("{count} on a|each|every side", |s| {
+        Some(Fact::Grid(count(s, 0)?, count(s, 0)?))
+    }),
+    ("{count} unit on a|each|every side", |s| {
+        Some(Fact::Grid(count(s, 0)?, count(s, 0)?))
+    }),
+    // Size, across.
+    ("{len} [in] across|wide|diameter|width|size|thick", |s| {
+        Some(Fact::Size(len(s, 0)?))
+    }),
+    ("diameter|width|size [of] {len} [across]", |s| {
+        Some(Fact::Size(len(s, 0)?))
+    }),
+    ("radius [of] {len}", |s| Some(Fact::Size(2.0 * len(s, 0)?))),
+    ("{len} radius", |s| Some(Fact::Size(2.0 * len(s, 0)?))),
+    ("{len} on|to|per a|each|every|one side", |s| {
+        Some(Fact::Size(len(s, 0)?))
+    }),
+    ("side [length] [of] {len}", |s| Some(Fact::Size(len(s, 0)?))),
+    // Spacing.
+    (
+        "space|spacing [between] [them|each] [of] {len} [apart] [from] [center] [to] [center]",
+        |s| Some(Fact::Spacing(len(s, 0)?)),
+    ),
+    ("{len} apart [from] [center] [to] [center]", |s| {
+        Some(Fact::Spacing(len(s, 0)?))
+    }),
+    (
+        "{len} between [the] [center] [of] [neighboring|adjacent] [them|neighbor|sphere|ball|one]",
+        |s| Some(Fact::Spacing(len(s, 0)?)),
+    ),
+    ("{len} from each other", |s| Some(Fact::Spacing(len(s, 0)?))),
+    ("on a {len} grid", |s| Some(Fact::Spacing(len(s, 0)?))),
+    // Place.
+    ("center|middle of the grid at|on {place}", |s| {
+        Some(Fact::At(place(s, 0)?))
+    }),
+    ("center at|on {place}", |s| Some(Fact::At(place(s, 0)?))),
+    ("position|location [of|at|on] {place}", |s| {
+        Some(Fact::At(place(s, 0)?))
+    }),
+    ("at|on {place}", |s| Some(Fact::At(place(s, 0)?))),
+    // Which cell.
+    ("row {count} [and] column {count}", |s| {
+        Some(Fact::Cell(Cell::At(count(s, 0)?, count(s, 1)?)))
+    }),
+    ("column {count} [and] row {count}", |s| {
+        Some(Fact::Cell(Cell::At(count(s, 1)?, count(s, 0)?)))
+    }),
+    ("in|at {ordinal} row and [in] [the] {ordinal} column", |s| {
+        Some(Fact::Cell(Cell::At(count(s, 0)?, count(s, 1)?)))
+    }),
+    ("{ordinal} row [and] {ordinal} column", |s| {
+        Some(Fact::Cell(Cell::At(count(s, 0)?, count(s, 1)?)))
+    }),
+    (
+        "in|at the [very] center|middle [of] [the] [grid|them]",
+        |_| Some(Fact::Cell(Cell::Center)),
+    ),
+    // Colors.
+    (
+        "alternate|alternately|alternating [in] [color] [between] {colors}",
+        |s| colors(s),
+    ),
+    ("color [alternately] {colors}", |s| colors(s)),
+    ("{colors}", |s| colors(s)),
+    (
+        "[just] like [the] [square] [on|of] a checkerboard|chessboard",
+        |_| Some(Fact::Alternating),
+    ),
+    ("[as] [if] [they] [be] on a chess board", |_| {
+        Some(Fact::Alternating)
+    }),
+    ("in a checkerboard|chessboard|alternating pattern", |_| {
+        Some(Fact::Alternating)
+    }),
+    ("checkerboard|chessboard [pattern] [of]", |_| {
+        Some(Fact::Alternating)
+    }),
+    ("alternate|alternately|alternating", |_| {
+        Some(Fact::Alternating)
+    }),
+    // Scale.
+    (
+        "{mult} as large|big|wide [as] [the] [rest|other] [one]",
+        |s| Some(Fact::Scale(mult(s, 0)?)),
+    ),
+    (
+        "{mult} the|its size|radius|diameter [of] [the] [other|rest]",
+        |s| Some(Fact::Scale(mult(s, 0)?)),
+    ),
+    ("{mult} size", |s| Some(Fact::Scale(mult(s, 0)?))),
+    ("scale [to|by] {mult} [its] [size]", |s| {
+        Some(Fact::Scale(mult(s, 0)?))
+    }),
+    ("at double|twice the size", |_| Some(Fact::Scale(2.0))),
+    // The camera.
+    (
+        "look|point|aim|face [it] at|toward|towards|on {target}",
+        |s| look(s),
+    ),
+    ("toward|towards {target}", |s| look(s)),
+    ("target [of] {target}", |s| look(s)),
+    ("from {place}", |s| Some(Fact::From(place(s, 0)?))),
+];
+
+fn colors(s: &[Slot]) -> Option<Fact> {
+    match s.first()? {
+        Slot::Colors(c) => Some(Fact::Colors(c.clone())),
+        _ => None,
+    }
+}
+
+fn look(s: &[Slot]) -> Option<Fact> {
+    match s.first()? {
+        Slot::Target(t) => Some(Fact::LookAt(t.clone())),
+        Slot::Place(p) => Some(Fact::LookAt(Target::Place(p.clone()))),
+        _ => None,
+    }
+}
+
+/// Words skipped between the words of a phrasing: they carry nothing there.
+const SKIP: &[&str] = &[
+    "a",
+    "an",
+    "the",
+    "be",
+    "it",
+    "its",
+    "their",
+    "them",
+    "they",
+    "each",
+    "exactly",
+    "about",
+    "approximately",
+    "roughly",
+    "around",
+    "just",
+    "right",
+    "very",
+    "will",
+    "would",
+    "should",
+    "can",
+    "could",
+    "may",
+    "might",
+    "must",
+    "shall",
+    "all",
+    "so",
+    "that",
+    "is",
+    "and",
+];
+
+/// One position of a phrasing: a word (any of its alternatives), a word that
+/// may be left out, or a value.
+enum Item {
+    Words(Vec<String>),
+    Optional(Vec<String>),
+    Slot(String),
+}
+
+struct Phrasing {
+    items: Vec<Item>,
+    make: Make,
+}
+
+static COMPILED: LazyLock<Vec<Phrasing>> = LazyLock::new(|| {
+    PHRASINGS
+        .iter()
+        .map(|(text, make)| Phrasing {
+            items: compile(text),
+            make: *make,
+        })
+        .collect()
+});
+
+fn alternatives(w: &str) -> Vec<String> {
+    w.split('|').map(stem).collect()
+}
+
+fn compile(text: &str) -> Vec<Item> {
+    text.split_whitespace()
+        .map(|w| {
+            if let Some(inner) = w.strip_prefix('[').and_then(|w| w.strip_suffix(']')) {
+                Item::Optional(alternatives(inner))
+            } else if let Some(slot) = w.strip_prefix('{').and_then(|w| w.strip_suffix('}')) {
+                Item::Slot(slot.to_string())
+            } else {
+                Item::Words(alternatives(w))
+            }
+        })
+        .collect()
+}
+
+/// Every fact in `tokens`, longest phrasing first at each place, skipping
+/// tokens already `used`. Marks the tokens each fact was read from.
+pub fn find(tokens: &[Token], used: &mut [bool]) -> Vec<Found> {
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if used[i] || tokens[i] == Token::Comma {
+            i += 1;
+            continue;
+        }
+        // The longest phrasing wins; of equal ones, the first in the table.
+        let mut best: Option<(Fact, usize)> = None;
+        for p in COMPILED.iter() {
+            if let Some((end, slots)) = matches(&p.items, tokens, used, i)
+                && let Some(fact) = (p.make)(&slots)
+                && best.as_ref().is_none_or(|(_, e)| end > *e)
+            {
+                best = Some((fact, end));
+            }
+        }
+        match best {
+            Some((fact, end)) => {
+                used[i..end].iter_mut().for_each(|u| *u = true);
+                found.push(Found {
+                    fact,
+                    start: i,
+                    end,
+                });
+                i = end;
+            }
+            None => i += 1,
+        }
+    }
+    found
+}
+
+/// Where the phrasing `items` ends when it matches at `start`, and its slots.
+fn matches(
+    items: &[Item],
+    tokens: &[Token],
+    used: &[bool],
+    start: usize,
+) -> Option<(usize, Vec<Slot>)> {
+    let mut slots = Vec::new();
+    let end = match_from(items, tokens, used, start, true, &mut slots)?;
+    Some((end, slots))
+}
+
+fn is_skippable(t: &Token) -> bool {
+    match t {
+        Token::Comma => true,
+        Token::Word { stem, text } => {
+            SKIP.contains(&stem.as_str()) || SKIP.contains(&text.as_str())
+        }
+        _ => false,
+    }
+}
+
+fn match_from(
+    items: &[Item],
+    tokens: &[Token],
+    used: &[bool],
+    mut i: usize,
+    first: bool,
+    slots: &mut Vec<Slot>,
+) -> Option<usize> {
+    let Some((item, rest)) = items.split_first() else {
+        return Some(i);
+    };
+    let next = match item {
+        Item::Optional(alts) => {
+            let mut with = slots.clone();
+            if let Some(after) = match_word(alts, tokens, used, i, first)
+                && let Some(end) = match_from(rest, tokens, used, after, false, &mut with)
+            {
+                *slots = with;
+                return Some(end);
+            }
+            return match_from(rest, tokens, used, i, first, slots);
+        }
+        Item::Words(alts) => match_word(alts, tokens, used, i, first)?,
+        // A value, after words that carry nothing (none before the first).
+        Item::Slot(kind) => loop {
+            if used.get(i).copied().unwrap_or(true) {
+                return None;
+            }
+            if let Some((slot, end)) = read_slot(kind, tokens, used, i) {
+                slots.push(slot);
+                break end;
+            }
+            if first || !is_skippable(&tokens[i]) {
+                return None;
+            }
+            i += 1;
+        },
+    };
+    match_from(rest, tokens, used, next, false, slots)
+}
+
+/// A word from `alts` at `i`, after words that carry nothing (none before
+/// the first word of a phrasing): where it ends.
+fn match_word(
+    alts: &[String],
+    tokens: &[Token],
+    used: &[bool],
+    mut i: usize,
+    first: bool,
+) -> Option<usize> {
+    loop {
+        let here = tokens.get(i)?;
+        if used[i] {
+            return None;
+        }
+        if here.stem().is_some_and(|s| alts.iter().any(|a| a == s)) {
+            return Some(i + 1);
+        }
+        if first || !is_skippable(here) {
+            return None;
+        }
+        i += 1;
+    }
+}
+
+fn number(t: &Token) -> Option<f64> {
+    match t {
+        Token::Number(n) => Some(*n),
+        Token::Word { text, .. } if text == "one" => Some(1.0),
+        _ => None,
+    }
+}
+
+fn word_is(tokens: &[Token], i: usize, w: &str) -> bool {
+    tokens.get(i).and_then(Token::text) == Some(w)
+}
+
+/// A value of kind `kind` at `i`, and where it ends.
+fn read_slot(kind: &str, tokens: &[Token], used: &[bool], i: usize) -> Option<(Slot, usize)> {
+    let free = |k: usize| k < tokens.len() && !used[k];
+    match kind {
+        "len" => {
+            // "0.4 meters", "a meter", "half a meter".
+            let (n, at) = match &tokens[i] {
+                t if number(t).is_some() => (number(t).unwrap_or(1.0), i + 1),
+                t if matches!(t.text(), Some("a" | "an")) => (1.0, i + 1),
+                t if t.text() == Some("half") && word_is(tokens, i + 1, "a") => (0.5, i + 2),
+                _ => return None,
+            };
+            let unit = tokens.get(at).and_then(Token::text)?;
+            if !free(at) {
+                return None;
+            }
+            let meters = units::parse_length_str(&format!("1 {unit}"))
+                .ok()
+                .filter(|_| !unit.is_empty())?;
+            Some((Slot::Len(n * meters), at + 1))
+        }
+        "count" => {
+            let n = number(&tokens[i])?;
+            (n >= 1.0 && n.fract() == 0.0).then_some((Slot::Count(n as usize), i + 1))
+        }
+        "num" => Some((Slot::Num(number(&tokens[i])?), i + 1)),
+        "ordinal" => {
+            let o = units::ordinal_word(tokens[i].text()?)?;
+            Some((Slot::Ordinal(o), i + 1))
+        }
+        "mult" => {
+            let t = tokens[i].text();
+            let m = match t {
+                Some("twice" | "double") => 2.0,
+                Some("triple" | "thrice") => 3.0,
+                Some("half") => 0.5,
+                _ => {
+                    let n = number(&tokens[i])?;
+                    return (tokens.get(i + 1).and_then(Token::stem) == Some("time")
+                        && free(i + 1))
+                    .then_some((Slot::Mult(n), i + 2));
+                }
+            };
+            Some((Slot::Mult(m), i + 1))
+        }
+        "place" => read_place(tokens, used, i).map(|(p, e)| (Slot::Place(p), e)),
+        "target" => {
+            let mut k = i;
+            while matches!(
+                tokens.get(k).and_then(Token::text),
+                Some("the" | "this" | "that")
+            ) {
+                k += 1;
+            }
+            if k < tokens.len()
+                && let Some((p, e)) = read_place(tokens, used, k)
+            {
+                // The camera looks at the origin itself, not at the floor under it.
+                let p = match p {
+                    Place::Floor(x, z) => Place::Exact([x, 0.0, z]),
+                    exact => exact,
+                };
+                return Some((Slot::Target(Target::Place(p)), e));
+            }
+            let noun = tokens.get(k)?.stem()?;
+            (free(k) && noun.len() > 1)
+                .then(|| (Slot::Target(Target::Thing(noun.to_string())), k + 1))
+        }
+        "colors" => {
+            let mut names = Vec::new();
+            let mut k = i;
+            while free(k) {
+                match &tokens[k] {
+                    Token::Word { text, .. } if color::is_color_word(text) => {
+                        names.push(text.clone())
+                    }
+                    Token::Word { text, .. }
+                        if matches!(text.as_str(), "and" | "or" | "then") && !names.is_empty() => {}
+                    Token::Comma if !names.is_empty() => {}
+                    _ => break,
+                }
+                k += 1;
+            }
+            // Trailing joiners belong to what follows.
+            while k > i
+                && !matches!(&tokens[k - 1], Token::Word { text, .. } if color::is_color_word(text))
+            {
+                k -= 1;
+            }
+            (names.len() >= 2).then_some((Slot::Colors(names), k))
+        }
+        _ => None,
+    }
+}
+
+/// "(3, 0.5, 0)", "the origin", "x 3, y 0.5, z 0", "x 0, z 0".
+fn read_place(tokens: &[Token], used: &[bool], i: usize) -> Option<(Place, usize)> {
+    match &tokens[i] {
+        Token::Point(v) if v.len() == 3 => return Some((Place::Exact([v[0], v[1], v[2]]), i + 1)),
+        Token::Point(v) => return Some((Place::Floor(v[0], v[1]), i + 1)),
+        _ => {}
+    }
+    if word_is(tokens, i, "origin") {
+        return Some((Place::Floor(0.0, 0.0), i + 1));
+    }
+    // Axis names followed by numbers, commas allowed between.
+    let mut axes = [None; 3];
+    let mut k = i;
+    loop {
+        let axis = match tokens.get(k).and_then(Token::text) {
+            Some("x") => 0,
+            Some("y") => 1,
+            Some("z") => 2,
+            _ => break,
+        };
+        let n = tokens.get(k + 1).and_then(number)?;
+        if used[k] || used[k + 1] {
+            return None;
+        }
+        axes[axis] = Some(n);
+        k += 2;
+        if tokens.get(k) == Some(&Token::Comma)
+            && matches!(
+                tokens.get(k + 1).and_then(Token::text),
+                Some("x" | "y" | "z")
+            )
+        {
+            k += 1;
+        }
+    }
+    match axes {
+        [Some(x), Some(y), Some(z)] => Some((Place::Exact([x, y, z]), k)),
+        [Some(x), None, Some(z)] => Some((Place::Floor(x, z), k)),
+        _ => None,
+    }
+}
+
+/// A length at `i` ("1 m", "a meter") and where it ends.
+pub fn length_at(tokens: &[Token], used: &[bool], i: usize) -> Option<(f64, usize)> {
+    match read_slot("len", tokens, used, i)? {
+        (Slot::Len(m), end) => Some((m, end)),
+        _ => None,
+    }
+}
+
+/// Every word the phrasings use, for spelling correction.
+pub fn words() -> impl Iterator<Item = &'static str> {
+    PHRASINGS
+        .iter()
+        .flat_map(|(text, _)| text.split(|c: char| c.is_whitespace() || "[]|".contains(c)))
+        .filter(|w| !w.is_empty() && !w.starts_with('{'))
+        .chain(SKIP.iter().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prose::words::sentences;
+
+    fn facts(text: &str) -> Vec<Fact> {
+        let (s, _) = sentences(text, &|_| true);
+        let tokens = &s[0].tokens;
+        let mut used = vec![false; tokens.len()];
+        find(tokens, &mut used)
+            .into_iter()
+            .map(|f| f.fact)
+            .collect()
+    }
+
+    #[test]
+    fn grids_said_many_ways() {
+        for text in [
+            "a 5 by 5 grid",
+            "a 5x5 grid",
+            "five rows of five",
+            "five rows and five columns",
+            "five wide and five deep",
+            "five-by-five",
+        ] {
+            assert_eq!(facts(text), [Fact::Grid(5, 5)], "{text}");
+        }
+    }
+
+    #[test]
+    fn sizes_and_spacings_in_any_wording() {
+        for text in [
+            "0.4 meters across",
+            "40 cm wide",
+            "a diameter of 0.4 m",
+            "with a radius of 20 centimeters",
+            "measuring 40 cm across",
+        ] {
+            assert_eq!(facts(text), [Fact::Size(0.4)], "{text}");
+        }
+        for text in [
+            "spaced 1 meter apart",
+            "a meter apart, center to center",
+            "the spacing between them is 1 m",
+            "100 cm between neighbors",
+            "there is a meter between the centers of adjacent spheres",
+        ] {
+            assert!(
+                facts(text).contains(&Fact::Spacing(1.0)),
+                "{text}: {:?}",
+                facts(text)
+            );
+        }
+    }
+
+    #[test]
+    fn places_cells_scales_and_the_camera() {
+        assert_eq!(
+            facts("centered at x 3, y 0.5, z 0"),
+            [Fact::At(Place::Exact([3.0, 0.5, 0.0]))]
+        );
+        assert_eq!(
+            facts("centred on the origin"),
+            [Fact::At(Place::Floor(0.0, 0.0))]
+        );
+        assert_eq!(
+            facts("in the third row and third column"),
+            [Fact::Cell(Cell::At(3, 3))]
+        );
+        assert_eq!(
+            facts("at the very center of the grid"),
+            [Fact::Cell(Cell::Center)]
+        );
+        assert_eq!(facts("twice the size of the others"), [Fact::Scale(2.0)]);
+        assert_eq!(
+            facts("aimed at the origin"),
+            [Fact::LookAt(Target::Place(Place::Exact([0.0; 3])))]
+        );
+        assert_eq!(
+            facts("seen from (0, 4, 8)"),
+            [Fact::From(Place::Exact([0.0, 4.0, 8.0]))]
+        );
+    }
+
+    #[test]
+    fn alternating_colors() {
+        let f =
+            facts("they alternate between red and blue, just like the squares on a checkerboard");
+        assert_eq!(
+            f,
+            [
+                Fact::Colors(vec!["red".into(), "blue".into()]),
+                Fact::Alternating
+            ]
+        );
+    }
+}

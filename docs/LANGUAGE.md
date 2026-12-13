@@ -249,8 +249,11 @@ centered on `at`; a `color` list alternates like a checkerboard; `cells:
 Prose in `scene:` and `details:` is read into exactly these keys;
 `tracer explain` prints what each sentence became. `camera:` and `ground:`
 win over prose that says otherwise. Sentences not understood are reported
-whole. Status: the sentences of `examples/01_grid_spheres.yml` ✅; relative
-placement and paraphrase next.
+whole. Reading works on meaning, not sentence shapes: word order, tense,
+voice, wordiness, typos and note-style lines all read the same (each typo
+correction is reported). Status: example 01 in 80 phrasings ✅
+(`crates/tracer-scene/tests/paraphrases/`); relations, vague amounts and
+best-effort reading next.
 
 ---
 
