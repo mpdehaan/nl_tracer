@@ -40,3 +40,7 @@ cargo run --release -- render examples/20_shapes_and_materials.yml --width 320 -
 cargo run --release -- help
 cargo test
 ```
+
+## License
+
+GPL-3.0-or-later (see `LICENSE`). Sources, algorithms and papers are listed in `CREDITS.md`.

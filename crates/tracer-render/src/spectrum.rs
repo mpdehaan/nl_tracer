@@ -214,6 +214,11 @@ pub enum Ior {
 }
 
 impl Ior {
+    /// True when the index changes with wavelength (so refraction disperses).
+    pub fn is_dispersive(&self) -> bool {
+        matches!(self, Ior::Cauchy { b, .. } if *b != 0.0)
+    }
+
     /// From the refractive index at 587.6 nm and the Abbe number (lower means
     /// more dispersion), as glass catalogs and OpenPBR specify it.
     pub fn from_abbe(n_d: f64, abbe: f64) -> Ior {

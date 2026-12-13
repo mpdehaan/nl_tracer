@@ -63,6 +63,7 @@ pub fn compile(w: &World, r: &mut Report) -> Compiled {
         samples_per_pixel: o.samples,
         max_depth: o.max_depth,
         seed: o.seed,
+        clamp: o.clamp,
     };
     Compiled {
         scene,

@@ -237,6 +237,8 @@ pub struct Primitive {
     pub material: MaterialId,
     /// Places the shape: rotation, scale (any), translation.
     pub transform: Option<Transform>,
+    /// Set by the scene when this primitive is a sampled light.
+    pub light: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -248,6 +250,8 @@ pub struct Hit {
     /// True when the ray hit the outside of the surface.
     pub front_face: bool,
     pub material: MaterialId,
+    /// Index into the scene's light set, when this surface is a sampled light.
+    pub light: Option<u32>,
 }
 
 impl Primitive {
@@ -256,6 +260,7 @@ impl Primitive {
             shape,
             material,
             transform: None,
+            light: None,
         }
     }
 
@@ -292,6 +297,7 @@ impl Primitive {
             normal: if front_face { outward } else { -outward },
             front_face,
             material: self.material,
+            light: self.light,
         })
     }
 }
@@ -370,6 +376,7 @@ mod tests {
             },
             material: 0,
             transform: Transform::new(Mat3::rot_y(45.0), Vec3::ZERO),
+            light: None,
         };
         let h = p
             .hit(&ray([5., 0., 0.], [-1., 0., 0.]), 1e-4, f64::INFINITY)

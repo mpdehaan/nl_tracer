@@ -5,6 +5,11 @@ A physically based renderer driven by natural-language scene files. Read
 
 ## Hard rules
 
+- **GPLv3-or-later project.** Use only GPLv3-compatible code and dependencies. Keep
+  `CREDITS.md` current: dependencies, algorithms and math adopted (with
+  source), code reviewed but not used, and papers read (kept apart from papers
+  cited from prior knowledge).
+
 - **No downloaded AI models, neural networks or downloaded assets** (meshes,
   textures, fonts, HDRIs). Meaning lives in code; geometry and textures are procedural.
 - **Deterministic**: the same file and seed must give the same image. All randomness

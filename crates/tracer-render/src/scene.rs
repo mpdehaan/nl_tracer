@@ -6,6 +6,7 @@
 use crate::bvh::Bvh;
 use crate::camera::CameraSpec;
 use crate::geometry::{Hit, MaterialId, Primitive, Shape};
+use crate::light::{Light, LightSet};
 use crate::material::Material;
 use crate::math::{Ray, Transform, Vec3};
 use crate::spectrum::Spectrum;
@@ -21,7 +22,34 @@ pub enum Sky {
     },
 }
 
+/// Share of sky samples drawn cosine-weighted around straight up; the rest
+/// cover the whole sphere so every direction can be sampled.
+const SKY_UP_SHARE: f64 = 0.85;
+
 impl Sky {
+    pub fn is_black(&self) -> bool {
+        matches!(self, Sky::Black)
+    }
+
+    /// A direction to sample the sky in, and its solid-angle density.
+    pub fn sample(&self, rng: &mut crate::rng::Rng) -> (Vec3, f64) {
+        let dir = if rng.f64() < SKY_UP_SHARE {
+            rng.cosine_hemisphere(Vec3::Y)
+        } else {
+            let z = 1.0 - 2.0 * rng.f64();
+            let r = (1.0 - z * z).max(0.0).sqrt();
+            let phi = std::f64::consts::TAU * rng.f64();
+            Vec3::new(r * phi.cos(), z, r * phi.sin())
+        };
+        (dir, self.pdf(dir))
+    }
+
+    pub fn pdf(&self, dir: Vec3) -> f64 {
+        let up = dir.normalized().y.max(0.0);
+        SKY_UP_SHARE * up * std::f64::consts::FRAC_1_PI
+            + (1.0 - SKY_UP_SHARE) / (4.0 * std::f64::consts::PI)
+    }
+
     pub fn radiance(&self, dir: Vec3, l: f64) -> f64 {
         match self {
             Sky::Black => 0.0,
@@ -45,6 +73,7 @@ pub struct Scene {
     bounded: Vec<Primitive>,
     unbounded: Vec<Primitive>,
     bvh: Option<Bvh>,
+    pub lights: LightSet,
 }
 
 impl Scene {
@@ -56,6 +85,7 @@ impl Scene {
             bounded: Vec::new(),
             unbounded: Vec::new(),
             bvh: None,
+            lights: LightSet::default(),
         }
     }
 
@@ -83,6 +113,7 @@ impl Scene {
             shape,
             material,
             transform,
+            light: None,
         };
         if p.bounds().is_some() {
             self.bounded.push(p);
@@ -159,8 +190,20 @@ impl Scene {
         );
     }
 
-    /// Builds the acceleration structure. Rendering works without it, but slowly.
+    /// Builds the acceleration structure and the list of sampled lights.
+    /// Rendering works without it, but slowly and noisily.
     pub fn build(&mut self) {
+        let mut lights = Vec::new();
+        for p in &mut self.bounded {
+            p.light = None;
+            if self.materials[p.material].is_emissive()
+                && let Some(light) = Light::from_primitive(p)
+            {
+                p.light = Some(lights.len() as u32);
+                lights.push(light);
+            }
+        }
+        self.lights = LightSet::new(lights, &self.materials, !self.sky.is_black());
         self.bvh = Some(Bvh::build(&self.bounded));
     }
 

@@ -9,6 +9,7 @@ pub mod bvh;
 pub mod camera;
 pub mod demo;
 pub mod geometry;
+pub mod light;
 pub mod material;
 pub mod math;
 pub mod output;

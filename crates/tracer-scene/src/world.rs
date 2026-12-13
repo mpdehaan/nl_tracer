@@ -311,6 +311,8 @@ pub struct Output {
     pub max_depth: u32,
     pub seed: u64,
     pub exposure: f64,
+    /// Firefly clamp for indirect light; 0 = off.
+    pub clamp: f64,
 }
 
 impl Default for Output {
@@ -322,6 +324,7 @@ impl Default for Output {
             max_depth: 24,
             seed: 1,
             exposure: 0.0,
+            clamp: 0.0,
         }
     }
 }

@@ -24,6 +24,7 @@ OPTIONS (override the file's render: section):
     --depth <n>         maximum bounces
     --seed <n>          same seed, same image
     --exposure <stops>
+    --clamp <value>     cap indirect light per sample to cut fireflies (0 = off)
     --quiet             don't print the report
 ";
 
@@ -130,6 +131,7 @@ struct Overrides {
     depth: Option<u32>,
     seed: Option<u64>,
     exposure: Option<f64>,
+    clamp: Option<f64>,
 }
 
 fn render_cmd(args: &[String]) -> Result<(), String> {
@@ -161,6 +163,7 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
             "--depth" => o.depth = Some(parse(arg, value)?),
             "--seed" => o.seed = Some(parse(arg, value)?),
             "--exposure" => o.exposure = Some(parse(arg, value)?),
+            "--clamp" => o.clamp = Some(parse(arg, value)?),
             _ => return Err(format!("unknown option {arg}\n\n{USAGE}")),
         }
     }
@@ -198,6 +201,7 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
     settings.samples_per_pixel = o.spp.unwrap_or(settings.samples_per_pixel);
     settings.max_depth = o.depth.unwrap_or(settings.max_depth);
     settings.seed = o.seed.unwrap_or(settings.seed);
+    settings.clamp = o.clamp.unwrap_or(settings.clamp);
     exposure = o.exposure.unwrap_or(exposure);
 
     let out = out.unwrap_or_else(|| PathBuf::from(format!("out/{name}.png")));

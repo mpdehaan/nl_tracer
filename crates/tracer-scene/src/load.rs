@@ -1301,6 +1301,7 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
                 num.map_or_else(&mut need_number, |n| o.max_depth = n as u32)
             }
             "exposure" => num.map_or_else(&mut need_number, |n| o.exposure = n),
+            "clamp" | "firefly_clamp" => num.map_or_else(&mut need_number, |n| o.clamp = n.max(0.0)),
             "quality" => match v.as_str().map(str::to_lowercase).as_deref() {
                 Some("draft") => o.samples = 16,
                 Some("preview") => o.samples = 64,

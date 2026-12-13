@@ -512,7 +512,8 @@ Physically based light transport, upgraded as scenes demand it:
 | Capability | Needed by | Milestone |
 |---|---|---|
 | Spectral path tracing, BVH, diffuse/metal/glass/plastic, dispersion, blackbody | everything | M0 ✅ |
-| Next-event estimation, area lights, sun and sky model, GGX microfacets | interiors, outdoors | M4 |
+| Next-event estimation with MIS (spheres, boxes, discs, triangles, neon tubes, sky), GGX microfacets, hero-wavelength sampling, low-discrepancy pixel samples, split clear-coat reflections | everything | M1.6 ✅ |
+| Physical sun and sky model, sun as a sampled light | outdoors | M4 |
 | Transforms, instancing, triangle meshes | composite objects | M4–M6 |
 | Signed distance fields (ray marching) | creatures, organic forms, terrain | M6 |
 | Participating media (heterogeneous fog, smoke, steam), visible beams | ice cube, alien world, light shafts | M5 |
@@ -529,7 +530,7 @@ Physically based light transport, upgraded as scenes demand it:
 | M0 | Core spectral path tracer, PNG output, demo scenes | renderer works ✅ |
 | M1 | Structured YAML → render scene (`tracer-scene`), report, `tracer explain` | middle representation ✅ |
 | M1.5 | Structured vocabulary: yaw/pitch/roll and transforms, more primitives, CSG, material keys, `define:` for materials and grouped objects; closest-match words; `tracer wishlist` | people can skip the language entirely ✅ |
-| M1.6 | Image quality: next-event estimation with multiple importance sampling, emissive-shape sampling, GGX microfacets, better sampling patterns, firefly control; keep the fast low-resolution draft mode for tests | renders are clean, not grainy |
+| M1.6 | Image quality: next-event estimation with multiple importance sampling, emissive-shape and sky sampling, GGX microfacets, hero-wavelength spectral sampling, low-discrepancy pixel samples, optional firefly clamp; the fast low-resolution draft mode stays for tests | renders are clean, not grainy ✅ |
 | M2 | Coordinates, grids, units, relative placement in prose | parser, constraints |
 | M3 | Lexicon, report, placeholders, golden tests | the growth loop |
 | M4 | Materials, environment, sky and sun, interiors basics | adjectives change appearance |

@@ -430,7 +430,10 @@ objects:
 ## 10. Render settings
 
 ✅ `width`, `height`, `quality` (draft, preview, final), `samples`, `bounces`,
-`seed`, `exposure`. To add: `style` (realistic, stylized), `variation`,
+`seed`, `exposure`, `clamp` (caps indirect light per sample to remove
+fireflies; 0 = off; trades a little energy for less noise). `style` is read
+(realistic, stylized, painterly, impressionist, pointillist, lithograph,
+sketch, voxel) but only realistic is built. To add: `variation`,
 `transport` (auto, path, bidirectional, photon), `caustics: true`, `denoise`
 (non-neural, simple filtering), `region` (render a crop).
 
