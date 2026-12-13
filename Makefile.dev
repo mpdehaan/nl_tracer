@@ -12,7 +12,7 @@ include Makefile
 
 .DEFAULT_GOAL := targets
 
-.PHONY: targets fmt lint test check loc on-main push
+.PHONY: targets fmt lint test check loc prune-builds on-main push
 
 targets:  ## list the targets of both makefiles
 	@grep -hE '^[a-z-]+:.*## ' Makefile Makefile.dev | sed 's/:.*## /\t/'
@@ -31,8 +31,12 @@ check: fmt lint test drafts  ## the check before a commit: format, lints, tests,
 loc:  ## list the lines of Rust in each crate, counted by tokei (offered for install where missing)
 	sh development/scripts/lines_of_code.sh
 
+prune-builds:  ## remove the builds in target/ that a newer build of the same thing replaced, keeping the newest
+	sh development/scripts/prune_builds.sh
+
 on-main:
 	@test "$$(git rev-parse --abbrev-ref HEAD)" = main || { echo 'not pushed: only main is pushed' >&2; exit 1; }
 
-push: on-main check  ## run the check, then push main to origin
+push: on-main check  ## run the check, push main to origin, then prune replaced builds
 	git push origin main
+	$(MAKE) -f Makefile.dev prune-builds

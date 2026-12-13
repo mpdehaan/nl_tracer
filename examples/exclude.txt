@@ -1,0 +1,25 @@
+# Examples that do not render as intended yet, one file name a line.
+# `make examples` renders every other example into out/. Remove a line when
+# its demo becomes real (see .claude/planning/DEMOS.md for the order).
+02_relative_layout.yml
+03_ice_cube_lasers.yml
+04_abstract_light.yml
+05_office_vague.yml
+06_office_detailed.yml
+07_bedroom.yml
+08_boy_mailbox.yml
+09_handshake.yml
+10_sword_fight.yml
+11_farm_animals.yml
+12_robot.yml
+13_alien_world.yml
+14_rainy_street_night.yml
+15_snowy_forest_sunset.yml
+16_garden.yml
+17_camera_language.yml
+18_structured_table.yml
+19_people_poses.yml
+21_night_diner.yml
+22_swirling_night.yml
+23_impossible_waterfall.yml
+26_neon_open_sign.yml

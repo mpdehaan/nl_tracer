@@ -19,9 +19,8 @@ help:  ## list the targets
 build:  ## build the release of tracer
 	$(CARGO) build --release --quiet
 
-clean:  ## remove the build folder and the rendered images in out/
-	$(CARGO) clean
-	rm -rf out
+clean:  ## remove what builds and renders make: the build folder (target/), the images (out/), .DS_Store files
+	sh development/scripts/clean.sh
 
 render: build  ## render SCENE= (such as examples/27_neon_open_sign_structured.yml) into out/, OPTIONS= as `tracer help` says
 	$(TRACER) render $(SCENE) $(OPTIONS)
@@ -36,8 +35,8 @@ explain: build  ## what tracer understood from SCENE=, and what it did not
 wishlist: build  ## what to build next, from every example (or the files in SCENES=)
 	$(TRACER) wishlist $(or $(SCENES),examples/*.yml)
 
-examples: build  ## render every example at full quality into out/ (slow)
-	@for f in examples/*.yml; do $(TRACER) render $$f --quiet || exit 1; done
+examples: build  ## render every working example into out/, skipping those in examples/exclude.txt; OPTIONS= such as --spp 64
+	sh development/scripts/render_examples.sh $(OPTIONS)
 
 drafts: build  ## draft-render every example into out/draft/; fails if any example fails to load
 	@mkdir -p out/draft
