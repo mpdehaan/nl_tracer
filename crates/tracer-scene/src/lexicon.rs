@@ -60,9 +60,9 @@ const FUNCTION_WORDS: &[(&[&str], WordClass)] = &[
         WordClass::Article,
     ),
     (&["it", "its"], WordClass::It),
-    (&["which", "one", "ones"], WordClass::One),
+    (&["which", "one"], WordClass::One),
     (
-        &["they", "them", "their", "these", "those"],
+        &["they", "them", "their", "these", "those", "ones"],
         WordClass::They,
     ),
     (

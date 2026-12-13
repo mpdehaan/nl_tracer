@@ -83,20 +83,12 @@ const MEMBERS: &[&str] = &[
 /// Words that pick the middle member: "the middle one", "the center sphere".
 const MIDDLE: &[&str] = &["middle", "center", "central"];
 
-/// Pronouns for the last thing named, and for the last group.
-const IT: &[&str] = &["it", "its", "which", "one"];
-
 /// Words that pick one of several things in order: "the first step", "the
 /// next piece". Each names a thing of its own.
 const ORDINAL: &[&str] = &[
     "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
     "next", "lowest", "highest", "tallest", "shortest",
 ];
-
-/// Nouns that name a thing only by what it is like ("the blue piece"): they
-/// point to the thing those words describe.
-const GENERIC: &[&str] = &["piece", "thing", "object", "part", "shape"];
-const THEY: &[&str] = &["they", "them", "their", "these", "those"];
 
 /// What a mention refers to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -230,7 +222,7 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
 
 /// Every word tracer's prose reading knows, as written in its tables.
 fn vocabulary() -> impl Iterator<Item = &'static str> {
-    let tables = [CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY, GENERIC, ORDINAL];
+    let tables = [CAMERA, GROUP, MEMBERS, MIDDLE, ORDINAL];
     phrase::words()
         .chain(lexicon::function_words())
         .chain(tables.into_iter().flatten().copied())
@@ -1547,12 +1539,16 @@ fn noun_kind(text: &str) -> NounKind {
         NounKind::Camera
     } else if GROUP.contains(&text) || GROUP.contains(&singular(text).as_str()) {
         NounKind::Group
-    } else if IT.contains(&text) {
-        NounKind::It
-    } else if THEY.contains(&text) {
-        NounKind::They
-    } else if GENERIC.contains(&singular(text).as_str()) {
-        NounKind::Generic
+    } else if let Some(kind) = lexicon::word_class(text)
+        .or_else(|| lexicon::word_class(&singular(text)))
+        .and_then(|class| match class {
+            WordClass::It | WordClass::One => Some(NounKind::It),
+            WordClass::They => Some(NounKind::They),
+            WordClass::Generic => Some(NounKind::Generic),
+            _ => None,
+        })
+    {
+        kind
     } else {
         match phrase::shape_word(text).or_else(|| phrase::shape_word(&singular(text))) {
             Some(ShapeWord::Ground) => NounKind::Ground,
