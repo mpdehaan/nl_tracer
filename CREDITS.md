@@ -108,7 +108,21 @@ By the research agent for `docs/research/raytracers.md` (marked [V] there):
 - Wilkie et al., "Hero Wavelength Spectral Sampling", EGSR 2014 (project page)
 - SmallVCM repository README
 
+By the research agent for `docs/research/concepts.md` (marked [R] there):
+
+- Pustejovsky and Krishnaswamy, "VoxML: A Visualization Modeling Language", arXiv 1610.01508
+- Coyne and Sproat, "WordsEye: An Automatic Text-to-Scene Conversion System", SIGGRAPH 2001 (paper only; no code)
+- Coyne, Bauer and Rambow, "VigNet: Grounding Language in Graphics using Frame Semantics", ACL RELMS 2011
+- Wikipedia, "WordNet" and "Structure-mapping theory"
+- Open English WordNet license (CC BY 4.0)
+
+Search summaries only, not read: Regier and Carlson 2001; Tversky 1977;
+Tversky and Hemenway 1984.
+
 ### Cited from prior knowledge, not re-read
+
+The [P] sources in `docs/research/concepts.md` (frames, prototypes, image
+schemas, frames of reference, qualia, structure mapping, spatial semantics).
 
 Every paper in section 2 not listed above. The methods are standard and were
 implemented from their well-known formulations.
