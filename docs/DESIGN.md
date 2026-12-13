@@ -126,6 +126,14 @@ parts and their synonyms through the library, so it never changes when a
 concept is added. The lexicon (synonyms, color names, plurals, material
 aliases) is data, because it is cheap to extend.
 
+**Dictionary data.** Word classes, synonyms and kind-of and part-of links
+come from Open English WordNet (CC BY 4.0, compatible with GPLv3; a
+maintained descendant of Princeton WordNet, attribution to both), read by
+tracer's own small reader. It makes any noun recognizable and routes a word
+up its kind-of links to the nearest written concept ("pickup: drawn as a
+truck"). It has no counts, places or fronts, so concepts write those; a
+written concept always wins. Research: `docs/research/concepts.md`.
+
 ## 5. Figures, poses and interactions
 
 People, robots, animals and imaginary creatures share one system:

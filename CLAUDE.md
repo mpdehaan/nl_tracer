@@ -34,9 +34,7 @@ These come before every other rule, whatever the task or a tool permits.
   textures, HDRIs). Meaning lives in code; geometry and textures are
   procedural. Free fonts under GPLv3-compatible licenses (OFL, Apache-2.0,
   Ubuntu Font Licence, GPL with font exception, public domain) are allowed as
-  data and recorded in CREDITS.md with their license. WordNet (Princeton's
-  word-relations dictionary, permissive license) is allowed as data for
-  synonyms and word classes; it is a dictionary, not a model.
+  data and recorded in CREDITS.md with their license.
 - **No trademarks or product names** in code or data, except a file format
   tracer reads or writes, an open-source project, a bundled font by its name,
   and the artworks named as stretch goals in `docs/DESIGN.md`.

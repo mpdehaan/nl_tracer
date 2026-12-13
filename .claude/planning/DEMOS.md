@@ -6,6 +6,27 @@ not understood. Each entry: the example, what it needs that does not exist
 yet, and the milestone in `docs/DESIGN.md`. Order follows dependency first,
 then how much each demo shows off. Done demos are removed from this list.
 
+**First, the concept path** (`docs/research/concepts.md` §6). Each stage is
+built in exact keys first, then prose, and scored by facts with tolerance:
+
+- **R0** fact scorer and blind-set protocol: example 29 scored against itself
+  and near misses.
+- **R1** the scene model keeps relations, things' own fronts, several
+  supports, regions (top, front, end), a solver: stairs of colored blocks, a
+  block bridge, example 29 without coordinates.
+- **R2** proportions, "same as", hedges as tolerances: stairs from prose.
+- **R3** dictionary data, any noun, parts and regions by name, one thing by
+  many names, naming, remarks: the user's car description 2.
+- **R4** one concept end to end (wheeled vehicle, then car), then stool and
+  table with no reader change: car description 1.
+- **R5** resemblance ("sort of like a tractor"): car, tractor, and the mix.
+- **R6** soft regions (near, next to, around, between): example 02, a mailbox
+  near a tree.
+- **R7** jointed parts and states: mailbox variations.
+- **R8** verbs as small posed scenes: 08 boy and mailbox.
+
+Then the demos below, which the path feeds:
+
 1. **02 relative layout**. Relations shared by prose and exact keys (`on`,
    `left_of`, `behind`, `in_front_of`, `above … by`), pronouns ("its", "it"),
    typical sizes for everyday nouns, "the only light". Table, chair, teapot,
