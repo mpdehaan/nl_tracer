@@ -1,0 +1,7 @@
+# Example 01 (grid of spheres) as written by the user, without seeing the reader.
+scene: |
+  There's a block of ice to the right of this grid.  This is a five by five grid, composed of rubber balls, each ball is red then blue in an alternating pattern, except the center sphere is gold and much larger.
+render:
+  width: 1280
+  height: 720
+  seed: 1

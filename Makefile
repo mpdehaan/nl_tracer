@@ -10,8 +10,10 @@ CARGO := PATH="$(HOME)/.cargo/bin:$$PATH" cargo
 TRACER := target/release/tracer
 # Draft size and samples: quick, low resolution, for checking a scene.
 DRAFT := --width 320 --height 180 --spp 16
+# The scene `make quality` renders to judge render quality; it grows more demanding over time.
+QUALITY_SCENE := examples/27_neon_open_sign_structured.yml
 
-.PHONY: help build clean render draft explain wishlist examples drafts
+.PHONY: help build clean render draft explain wishlist examples drafts quality
 
 help:  ## list the targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -24,6 +26,10 @@ clean:  ## remove what builds and renders make: the build folder (target/), the 
 
 render: build  ## render SCENE= (such as examples/27_neon_open_sign_structured.yml) into out/, OPTIONS= as `tracer help` says
 	$(TRACER) render $(SCENE) $(OPTIONS)
+
+quality: build  ## render the brick-wall scene at full quality into out/quality.png, to judge render quality
+	@mkdir -p out
+	$(TRACER) render $(QUALITY_SCENE) --out out/quality.png $(OPTIONS)
 
 draft: build  ## a quick low-resolution render of SCENE= into out/draft/
 	@mkdir -p out/draft

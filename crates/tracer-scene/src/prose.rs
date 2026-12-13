@@ -135,6 +135,9 @@ const NOISE: &[&str] = &[
     "made",
     "square",
     "another",
+    "where",
+    "when",
+    "while",
     "up",
     "seen",
     "see",
@@ -247,7 +250,7 @@ struct Reader<'r> {
 
 /// Reads the prose `text` found at `at` (such as `scene`).
 pub fn read(at: &str, text: &str, r: &mut Report) -> Reading {
-    let (sentences, corrections) = words::sentences(text, &is_known);
+    let (sentences, corrections) = words::sentences(text, &is_known, &is_word);
     for (written, read_as) in corrections {
         r.push(
             Kind::Warning,
@@ -282,6 +285,39 @@ static KNOWN_STEMS: LazyLock<HashSet<String>> = LazyLock::new(|| {
         .map(words::stem)
         .collect()
 });
+
+/// Every word tracer's prose reading knows, as written and with the plain
+/// endings people add ("space", "spaced", "spaces", "spacing"): what a typo
+/// may be corrected into. Stems are not words, so they are never offered.
+static KNOWN_FORMS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    let tables = [NOISE, CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY];
+    let bases: Vec<&str> = phrase::VOCABULARY
+        .iter()
+        .copied()
+        .chain(color::names())
+        .chain(tables.into_iter().flatten().copied())
+        .chain(patterns::words())
+        .collect();
+    let mut forms = HashSet::new();
+    for w in bases {
+        let root = w.strip_suffix('e').unwrap_or(w);
+        for form in [
+            w.to_string(),
+            format!("{w}s"),
+            format!("{w}es"),
+            format!("{root}ed"),
+            format!("{root}ing"),
+        ] {
+            forms.insert(form);
+        }
+    }
+    forms
+});
+
+/// Whether `w` is a word of the vocabulary as written (see `KNOWN_FORMS`).
+fn is_word(w: &str) -> bool {
+    KNOWN_FORMS.contains(w)
+}
 
 /// Whether a word is in tracer's vocabulary, in any form ("spaced", "looks").
 fn is_known(w: &str) -> bool {

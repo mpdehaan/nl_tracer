@@ -114,17 +114,19 @@ pub fn stem(word: &str) -> String {
 
 /// Splits `text` into sentences. Sentences end at . ! ? ; and at a line that
 /// starts a list ("- " or "* "). `known` says whether a word is in the
-/// vocabulary; an unknown word one or two edits from exactly one known word is
-/// read as that word, and each such reading is returned (as written, read as).
+/// vocabulary in any form; an unknown word one or two edits from exactly one
+/// word of the vocabulary as written (`is_word`) is read as that word, and
+/// each such reading is returned (as written, read as).
 pub fn sentences(
     text: &str,
     known: &dyn Fn(&str) -> bool,
+    is_word: &dyn Fn(&str) -> bool,
 ) -> (Vec<Sentence>, Vec<(String, String)>) {
     let mut corrections = Vec::new();
     let sentences = split(text)
         .into_iter()
         .filter_map(|raw| {
-            let tokens = tokens(&raw, known, &mut corrections);
+            let tokens = tokens(&raw, known, is_word, &mut corrections);
             (!tokens.is_empty()).then(|| Sentence {
                 text: raw.split_whitespace().collect::<Vec<_>>().join(" "),
                 tokens,
@@ -165,6 +167,7 @@ fn split(text: &str) -> Vec<String> {
 fn tokens(
     raw: &str,
     known: &dyn Fn(&str) -> bool,
+    is_word: &dyn Fn(&str) -> bool,
     corrections: &mut Vec<(String, String)>,
 ) -> Vec<Token> {
     let mut out = Vec::new();
@@ -247,7 +250,7 @@ fn tokens(
                 .to_lowercase()
                 .replace('’', "'");
             for w in open(&written) {
-                push_word(&mut out, &w, known, corrections);
+                push_word(&mut out, &w, known, is_word, corrections);
             }
             continue;
         }
@@ -295,6 +298,7 @@ fn push_word(
     out: &mut Vec<Token>,
     w: &str,
     known: &dyn Fn(&str) -> bool,
+    is_word: &dyn Fn(&str) -> bool,
     corrections: &mut Vec<(String, String)>,
 ) {
     let mut w = w.to_string();
@@ -307,7 +311,7 @@ fn push_word(
         w = "centered".into();
     }
     if !known(&w)
-        && let Some(fixed) = correction(&w, known)
+        && let Some(fixed) = correction(&w, is_word)
     {
         corrections.push((w.clone(), fixed.clone()));
         w = fixed;
@@ -331,20 +335,19 @@ fn push_word(
 }
 
 /// The one known word an unknown word is most likely a typo of: one edit
-/// away (two for long words), with no other known word as close.
-fn correction(word: &str, known: &dyn Fn(&str) -> bool) -> Option<String> {
+/// away, with no other known word as close.
+fn correction(word: &str, is_word: &dyn Fn(&str) -> bool) -> Option<String> {
     if word.len() < 4 || word.chars().any(|c| !c.is_ascii_alphabetic()) {
         return None;
     }
-    let limit = if word.len() >= 7 { 2 } else { 1 };
     let mut best: Option<((usize, usize), String)> = None;
     let mut tied = false;
     for candidate in candidates(word) {
-        if !known(&candidate) {
+        if !is_word(&candidate) {
             continue;
         }
         let d = crate::phrase::edit_distance(word, &candidate);
-        if d == 0 || d > limit {
+        if d != 1 {
             continue;
         }
         // People drop letters more often than they add them: of equally
@@ -363,45 +366,34 @@ fn correction(word: &str, known: &dyn Fn(&str) -> bool) -> Option<String> {
     best.filter(|_| !tied).map(|(_, w)| w)
 }
 
-/// Every string one edit from `word`, and one more edit from each of those
-/// for long words: the words a typo could have been.
+/// Every string one edit from `word` (a letter left out, added, changed, or
+/// two letters swapped): the words a typo could have been.
 fn candidates(word: &str) -> Vec<String> {
-    fn edits(w: &str) -> Vec<String> {
-        let chars: Vec<char> = w.chars().collect();
-        let mut out = Vec::new();
-        for i in 0..=chars.len() {
+    let chars: Vec<char> = word.chars().collect();
+    let mut out = Vec::new();
+    for i in 0..=chars.len() {
+        if i < chars.len() {
+            let mut d = chars.clone();
+            d.remove(i);
+            out.push(d.iter().collect());
+        }
+        if i + 1 < chars.len() {
+            let mut t = chars.clone();
+            t.swap(i, i + 1);
+            out.push(t.iter().collect());
+        }
+        for c in 'a'..='z' {
+            let mut ins = chars.clone();
+            ins.insert(i, c);
+            out.push(ins.iter().collect());
             if i < chars.len() {
-                let mut d = chars.clone();
-                d.remove(i);
-                out.push(d.iter().collect());
-            }
-            if i + 1 < chars.len() {
-                let mut t = chars.clone();
-                t.swap(i, i + 1);
-                out.push(t.iter().collect());
-            }
-            for c in 'a'..='z' {
-                let mut ins = chars.clone();
-                ins.insert(i, c);
-                out.push(ins.iter().collect());
-                if i < chars.len() {
-                    let mut rep = chars.clone();
-                    rep[i] = c;
-                    out.push(rep.iter().collect());
-                }
+                let mut rep = chars.clone();
+                rep[i] = c;
+                out.push(rep.iter().collect());
             }
         }
-        out
     }
-    let first = edits(word);
-    if word.len() < 7 {
-        return first;
-    }
-    let mut all: Vec<String> = first.iter().flat_map(|w| edits(w)).collect();
-    all.extend(first);
-    all.sort();
-    all.dedup();
-    all
+    out
 }
 
 #[cfg(test)]
@@ -411,7 +403,7 @@ mod tests {
     fn read(text: &str) -> Vec<Vec<Token>> {
         let known =
             |w: &str| ["spheres", "across", "floor", "checkerboard", "centered"].contains(&w);
-        sentences(text, &known)
+        sentences(text, &known, &known)
             .0
             .into_iter()
             .map(|s| s.tokens)
@@ -463,9 +455,12 @@ mod tests {
 
     #[test]
     fn typos_become_the_one_close_known_word() {
-        let (s, fixed) = sentences("Five spheers accross a flor like a checkerbord.", &|w| {
-            ["spheres", "across", "floor", "checkerboard"].contains(&w)
-        });
+        let known = |w: &str| ["spheres", "across", "floor", "checkerboard"].contains(&w);
+        let (s, fixed) = sentences(
+            "Five spheers accross a flor like a checkerbord.",
+            &known,
+            &known,
+        );
         let words: Vec<&str> = s[0].tokens.iter().filter_map(Token::text).collect();
         assert_eq!(
             words,
@@ -480,6 +475,14 @@ mod tests {
             ]
         );
         assert_eq!(fixed.len(), 4);
+    }
+
+    #[test]
+    fn a_word_is_only_corrected_into_a_real_word() {
+        // "may" is known, but "maybe" must not become a stem-alike like "maye".
+        let known = |w: &str| stem(w) == "may";
+        let (_, fixed) = sentences("maybe vertically", &known, &|w| w == "may");
+        assert!(fixed.is_empty(), "{fixed:?}");
     }
 
     #[test]

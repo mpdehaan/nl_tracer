@@ -1,0 +1,8 @@
+# Example 01 (grid of spheres) as written by the user, without seeing the reader.
+scene: |
+  There is a five by five square that you can't see organizing this picture, at the intersection of each square point we have a ball, and the balls are red and blue.  No red ball and blue ball are adjacent vertically or horizontally, and the middle ball is large metallic and gold.
+  A block of ice about the size of 50% larger than the gold sphere, which is larger than the other spheres, stands off to the right.
+render:
+  width: 1280
+  height: 720
+  seed: 1

@@ -1,0 +1,7 @@
+# Example 01 (grid of spheres) as written by the user, without seeing the reader.
+scene: |
+  This picture shows a grid of blue and red spheres, alternating in a checkerboard pattern where the center sphere is larger and made of gold.  There's a clear rectangle that looks like an ice cube off to the right.
+render:
+  width: 1280
+  height: 720
+  seed: 1

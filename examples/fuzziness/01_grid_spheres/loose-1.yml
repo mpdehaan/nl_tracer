@@ -1,0 +1,7 @@
+# Example 01 (grid of spheres) as written by the user, without seeing the reader.
+scene: |
+  There is a grid of red and blue spheres, five units on a side, in the middle at position (3,3) there is a larger gold sphere, it is metallic.  There is a glass cube to right of the last red sphere on the right side.
+render:
+  width: 1280
+  height: 720
+  seed: 1
