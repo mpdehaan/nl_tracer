@@ -1,0 +1,63 @@
+# Four steps built from painted wooden blocks, some cubes and some
+# rectangles, each step one block higher than the last. Written in exact
+# keys so it renders today; it is the first test of the concept path (R1:
+# relations and supports, then R2: prose). People describe it in their own
+# words in examples/fuzziness/30_block_stairs/.
+#
+# Blocks are 20 cm on a side; the rectangles are 20 cm wide and 40 cm deep.
+# Steps run left to right, tops at 20, 40, 60 and 80 cm.
+objects:
+  # Step 1: one red rectangle lying flat.
+  - name: red block
+    is: a red painted block
+    size: [0.2, 0.2, 0.4]
+    at: [-0.3, 0.1, 0]
+
+  # Step 2: a blue rectangle with a yellow cube (front) and a white cube
+  # (back) side by side on top.
+  - name: blue block
+    is: a blue painted block
+    size: [0.2, 0.2, 0.4]
+    at: [-0.1, 0.1, 0]
+  - name: yellow cube
+    is: a yellow painted cube
+    size: 0.2
+    at: [-0.1, 0.3, 0.1]
+  - name: white cube
+    is: a white painted cube
+    size: 0.2
+    at: [-0.1, 0.3, -0.1]
+
+  # Step 3: a tall green block with an orange rectangle on top.
+  - name: green block
+    is: a green painted block
+    size: [0.2, 0.4, 0.4]
+    at: [0.1, 0.2, 0]
+  - name: orange block
+    is: an orange painted block
+    size: [0.2, 0.2, 0.4]
+    at: [0.1, 0.5, 0]
+
+  # Step 4: a taller purple block with a pink cube (front) and a light
+  # blue cube (back) side by side on top.
+  - name: purple block
+    is: a purple painted block
+    size: [0.2, 0.6, 0.4]
+    at: [0.3, 0.3, 0]
+  - name: pink cube
+    is: a pink painted cube
+    size: 0.2
+    at: [0.3, 0.7, 0.1]
+  - name: light blue cube
+    is: a light blue painted cube
+    size: 0.2
+    at: [0.3, 0.7, -0.1]
+
+ground: cream
+camera:
+  position: [-1.5, 1.25, 2.5]
+  look_at: [0, 0.35, 0]
+render:
+  width: 1280
+  height: 720
+  seed: 1
