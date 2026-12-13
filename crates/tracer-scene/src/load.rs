@@ -141,6 +141,10 @@ fn unknown_word(word: &str, candidates: &[&str]) -> String {
     }
 }
 
+/// The size, in meters across, of a thing whose size is not given and whose
+/// kind has no typical size of its own.
+pub(crate) const TYPICAL_SIZE: f64 = 1.0;
+
 /// Reads a scene file. `understanding` (from the command line) wins over the
 /// file's `render: { understanding: … }`.
 pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, Report), String> {
@@ -1202,7 +1206,7 @@ fn read_object(
         }
         (Form::Capsule, _) => Vec3::new(0.4, 1.0, 0.4),
         (Form::Disc, _) => Vec3::new(1.0, 0.0, 1.0),
-        _ => Vec3::splat(1.0),
+        _ => Vec3::splat(TYPICAL_SIZE),
     };
     let is_container = is_container || matches!(form, Form::Tubes { .. } | Form::Spot { .. });
     let size = match size {

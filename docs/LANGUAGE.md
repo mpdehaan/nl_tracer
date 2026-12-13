@@ -242,7 +242,8 @@ over a surface). Each instance can vary through lists, ranges (`size: 20cm..40cm
 or `jitter`. Status: `grid` ✅ (rows run back to front, columns left to right,
 centered on `at`; a `color` list alternates like a checkerboard; `cells:
 { "3,3": { is: gold, scale: 2 } }` changes single cells, which are named
-"sphere 3,3"); the rest M2.
+"sphere 3,3"; given only `size` or only `spacing`, the other follows, spacing
+2.5 times the size; given neither, 1 m apart and 0.4 m across); the rest M2.
 
 ### Prose
 
@@ -252,8 +253,14 @@ win over prose that says otherwise. Sentences not understood are reported
 whole. Reading works on meaning, not sentence shapes: word order, tense,
 voice, wordiness, typos and note-style lines all read the same (each typo
 correction is reported). Status: example 01 in 80 phrasings ✅
-(`crates/tracer-scene/tests/paraphrases/`); relations, vague amounts and
-best-effort reading next.
+(`examples/fuzziness/01_grid_spheres/`). Sizes compared ✅: "50% larger",
+"twice as large as", "smaller than the gold ball by a third", "1/3 to 1/2 as
+large as", "the size of"; vague ones ("larger", "much larger") are guesses,
+made only with best effort. Color rules ✅: "the one in each corner being
+red"; "no red ball and blue ball are adjacent" (impossible taken literally) is
+read as a checkerboard, with a note. A thing named before its grid ("a gold
+ball in the middle of a grid") is the grid's middle. Relations ("to the right
+of") next.
 
 ---
 

@@ -41,6 +41,14 @@ pub enum Fact {
     Alternating,
     Cell(Cell),
     Scale(f64),
+    /// A size compared with another thing's ("50% larger than the gold
+    /// sphere") or, with no other thing, with its own kind ("larger").
+    Relative(Amount, Option<Named>),
+    /// The color of a checkerboard's corners: "the one in each corner being red".
+    Corners(String),
+    /// "No red ball and blue ball are adjacent": taken literally only one color
+    /// could be used, so it is read as alternating colors.
+    NotAdjacent,
     /// Where the camera looks: a place, or "the grid" (a noun's stem).
     LookAt(Target),
     /// Where the camera is: "from (0, 4, 8)".
@@ -52,6 +60,28 @@ pub enum Target {
     Place(Place),
     Thing(String),
 }
+
+/// A thing named in a comparison: its noun (singular) and the describing
+/// words before it ("the bigger central gold sphere": sphere, [gold]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub noun: String,
+    pub words: Vec<String>,
+}
+
+/// How much, said exactly ("50% larger") or vaguely ("much larger"); a vague
+/// amount is a guess, made only when reading with best effort.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Amount {
+    Exact(f64),
+    Vague(f64),
+}
+
+/// Guesses for vague comparisons: times the size of what is compared.
+const MUCH_LARGER: f64 = 2.0;
+const LARGER: f64 = 1.5;
+const SLIGHTLY_LARGER: f64 = 1.2;
+const SMALLER: f64 = 0.67;
 
 /// A fact and the tokens it was read from.
 pub struct Found {
@@ -70,6 +100,8 @@ enum Slot {
     Mult(f64),
     Ordinal(usize),
     Target(Target),
+    Named(Named),
+    Color(String),
 }
 
 type Make = fn(&[Slot]) -> Option<Fact>;
@@ -198,6 +230,68 @@ const PHRASINGS: &[(&str, Make)] = &[
     ("alternate|alternately|alternating", |_| {
         Some(Fact::Alternating)
     }),
+    // Sizes compared.
+    (
+        "[size] [of] {num} percent larger|bigger than {thing}",
+        |s| relative(Amount::Exact(1.0 + num(s, 0)? / 100.0), named(s, 1)),
+    ),
+    ("{num} percent larger|bigger", |s| {
+        relative(Amount::Exact(1.0 + num(s, 0)? / 100.0), None)
+    }),
+    ("{num} percent smaller than {thing}", |s| {
+        relative(Amount::Exact(1.0 - num(s, 0)? / 100.0), named(s, 1))
+    }),
+    ("{num} percent smaller", |s| {
+        relative(Amount::Exact(1.0 - num(s, 0)? / 100.0), None)
+    }),
+    ("smaller than {thing} by {num}", |s| {
+        relative(Amount::Exact(1.0 - num(s, 1)?), named(s, 0))
+    }),
+    ("{num} to {num} as large|big as {thing}", |s| {
+        relative(Amount::Exact((num(s, 0)? + num(s, 1)?) / 2.0), named(s, 2))
+    }),
+    ("{num} as large|big as {thing}", |s| {
+        relative(Amount::Exact(num(s, 0)?), named(s, 1))
+    }),
+    ("[about] the size of {thing}", |s| {
+        relative(Amount::Exact(1.0), named(s, 0))
+    }),
+    ("much|far larger|bigger than {thing}", |s| {
+        relative(Amount::Vague(MUCH_LARGER), named(s, 0))
+    }),
+    ("much|far larger|bigger", |_| {
+        relative(Amount::Vague(MUCH_LARGER), None)
+    }),
+    ("slightly|little larger|bigger than {thing}", |s| {
+        relative(Amount::Vague(SLIGHTLY_LARGER), named(s, 0))
+    }),
+    ("slightly|little larger|bigger", |_| {
+        relative(Amount::Vague(SLIGHTLY_LARGER), None)
+    }),
+    ("larger|bigger than {thing}", |s| {
+        relative(Amount::Vague(LARGER), named(s, 0))
+    }),
+    ("larger|bigger", |_| relative(Amount::Vague(LARGER), None)),
+    ("smaller than {thing}", |s| {
+        relative(Amount::Vague(SMALLER), named(s, 0))
+    }),
+    ("smaller", |_| relative(Amount::Vague(SMALLER), None)),
+    // Color rules.
+    (
+        "in each|every [of] [the] [four] corner [be] {color}",
+        |s| match s.first()? {
+            Slot::Color(c) => Some(Fact::Corners(c.clone())),
+            _ => None,
+        },
+    ),
+    (
+        "no {color} {thing} and {color} {thing} [be] adjacent|touching|next [to] [each] [other] [vertically] [or] [horizontally]",
+        |_| Some(Fact::NotAdjacent),
+    ),
+    (
+        "no two {thing} [of] [the] same color [be] adjacent|touching|next [to] [each] [other] [vertically] [or] [horizontally]",
+        |_| Some(Fact::Alternating),
+    ),
     // Scale.
     (
         "{mult} as large|big|wide [as] [the] [rest|other] [one]",
@@ -222,6 +316,24 @@ const PHRASINGS: &[(&str, Make)] = &[
     ("from {place}", |s| Some(Fact::From(place(s, 0)?))),
 ];
 
+fn named(s: &[Slot], i: usize) -> Option<Named> {
+    match s.get(i)? {
+        Slot::Named(n) => Some(n.clone()),
+        _ => None,
+    }
+}
+
+fn num(s: &[Slot], i: usize) -> Option<f64> {
+    match s.get(i)? {
+        Slot::Num(v) | Slot::Mult(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn relative(amount: Amount, than: Option<Named>) -> Option<Fact> {
+    Some(Fact::Relative(amount, than))
+}
+
 fn colors(s: &[Slot]) -> Option<Fact> {
     match s.first()? {
         Slot::Colors(c) => Some(Fact::Colors(c.clone())),
@@ -243,6 +355,8 @@ const SKIP: &[&str] = &[
     "an",
     "the",
     "be",
+    "maybe",
+    "perhaps",
     "it",
     "its",
     "their",
@@ -474,7 +588,25 @@ fn read_slot(kind: &str, tokens: &[Token], used: &[bool], i: usize) -> Option<(S
             let n = number(&tokens[i])?;
             (n >= 1.0 && n.fract() == 0.0).then_some((Slot::Count(n as usize), i + 1))
         }
-        "num" => Some((Slot::Num(number(&tokens[i])?), i + 1)),
+        "num" => {
+            // "a third", "one quarter", "half": fractions in words.
+            let part = |w: Option<&str>| match w {
+                Some("third") => Some(1.0 / 3.0),
+                Some("quarter" | "fourth") => Some(0.25),
+                Some("half") => Some(0.5),
+                _ => None,
+            };
+            if matches!(tokens[i].text(), Some("a" | "one"))
+                && let Some(f) =
+                    part(tokens.get(i + 1).and_then(Token::text)).filter(|_| free(i + 1))
+            {
+                return Some((Slot::Num(f), i + 2));
+            }
+            if let Some(f) = part(tokens[i].text()) {
+                return Some((Slot::Num(f), i + 1));
+            }
+            Some((Slot::Num(number(&tokens[i])?), i + 1))
+        }
         "ordinal" => {
             let o = units::ordinal_word(tokens[i].text()?)?;
             Some((Slot::Ordinal(o), i + 1))
@@ -516,6 +648,46 @@ fn read_slot(kind: &str, tokens: &[Token], used: &[bool], i: usize) -> Option<(S
             let noun = tokens.get(k)?.stem()?;
             (free(k) && noun.len() > 1)
                 .then(|| (Slot::Target(Target::Thing(noun.to_string())), k + 1))
+        }
+        "thing" => {
+            // "the bigger central gold sphere": the noun and its describing words.
+            let mut k = i;
+            let mut words = Vec::new();
+            while let Some(text) = tokens.get(k).filter(|_| free(k)).and_then(Token::text) {
+                if matches!(
+                    text,
+                    "the"
+                        | "this"
+                        | "that"
+                        | "a"
+                        | "an"
+                        | "other"
+                        | "bigger"
+                        | "larger"
+                        | "smaller"
+                ) || super::MIDDLE.contains(&text)
+                {
+                } else if super::is_look_word(text) {
+                    words.push(text.to_string());
+                } else {
+                    break;
+                }
+                k += 1;
+            }
+            let text = tokens.get(k).filter(|_| free(k))?.text()?;
+            (super::noun_kind(text) != super::NounKind::None).then(|| {
+                (
+                    Slot::Named(Named {
+                        noun: super::singular(text),
+                        words,
+                    }),
+                    k + 1,
+                )
+            })
+        }
+        "color" => {
+            let text = tokens[i].text().filter(|t| color::is_color_word(t))?;
+            Some((Slot::Color(text.to_string()), i + 1))
         }
         "colors" => {
             let mut names = Vec::new();

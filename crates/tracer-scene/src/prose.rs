@@ -18,11 +18,12 @@
 mod patterns;
 mod words;
 
+use crate::load::TYPICAL_SIZE;
 use crate::node::Node;
 use crate::phrase::{self, ShapeWord};
 use crate::report::{Kind, Report};
 use crate::{color, units};
-use patterns::{Cell, Fact, Found, Place, Target};
+use patterns::{Amount, Cell, Fact, Found, Named, Place, Target};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 use words::Token;
@@ -169,6 +170,10 @@ const NOISE: &[&str] = &[
     "made",
     "square",
     "another",
+    "maybe",
+    "perhaps",
+    "exist",
+    "compose",
     "where",
     "when",
     "while",
@@ -239,7 +244,7 @@ struct Group {
     cells: Vec<(Cell, CellChange)>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct CellChange {
     words: Vec<String>,
     scale: Option<f64>,
@@ -255,6 +260,9 @@ struct Draft {
     size: Option<f64>,
     at: Option<Place>,
     scale: Option<f64>,
+    /// A size given as times another thing's ("50% larger than the gold
+    /// sphere"), worked out once everything is read.
+    relative: Option<(f64, Referent)>,
     group: Option<Group>,
 }
 
@@ -392,7 +400,7 @@ impl Reader<'_> {
             return;
         }
         for f in &facts {
-            self.attach(here, f, &mentions, tokens);
+            self.attach(here, f, &mentions, tokens, &used);
         }
         self.attach_leftovers(tokens, &mut used, &mentions);
         for run in leftover_runs(tokens, &used, &mentions) {
@@ -435,15 +443,41 @@ impl Reader<'_> {
             used[start..=i].iter_mut().for_each(|u| *u = true);
             let next_mention_start = tokens.len();
             // A cell fact after the noun, before the next comma-free noun.
+            let is_cell = |f: &Found| matches!(f.fact, Fact::Cell(_));
             let cell = facts
                 .iter()
                 .position(|f| {
-                    matches!(f.fact, Fact::Cell(_))
+                    is_cell(f)
                         && f.start > i
                         && f.start < next_mention_start
                         && !crosses_noun(tokens, i + 1, f.start)
                 })
+                .or_else(|| {
+                    // "in the middle ... there is a larger gold sphere"
+                    facts.iter().rposition(|f| {
+                        is_cell(f) && f.end <= start && !crosses_noun(tokens, f.end, start)
+                    })
+                })
                 .filter(|_| kind != NounKind::Ground && kind != NounKind::Camera);
+            // "a gold ball in the middle of a grid": the grid is brought in by
+            // the words of the cell; it is made here so the ball is its member.
+            if kind == NounKind::Shape
+                && let Some(k) = cell
+                && self.group_of(&singular(text)).is_none()
+                && let Some(j) = (facts[k].start + 1..facts[k].end).find(|&j| {
+                    tokens[j]
+                        .text()
+                        .is_some_and(|w| noun_kind(w) == NounKind::Group)
+                        && matches!(tokens[j - 1].text(), Some("a" | "an"))
+                })
+            {
+                let g = self.add(here, singular(text), Some(Group::default()));
+                out.push(Mention {
+                    start: j,
+                    end: j + 1,
+                    referent: Referent::Draft(g),
+                });
+            }
             let referent = self.resolve(
                 here,
                 kind,
@@ -539,10 +573,19 @@ impl Reader<'_> {
             }
             NounKind::It => return self.focus.unwrap_or(Referent::Ground),
             NounKind::Group => {
-                return Referent::Draft(match self.last_group().filter(|_| !introduces) {
-                    Some(g) => g,
-                    None => self.add(here, String::new(), Some(Group::default())),
-                });
+                let undescribed = |g: &usize| {
+                    let d = &self.drafts[*g];
+                    d.noun.is_empty()
+                        && d.group
+                            .as_ref()
+                            .is_some_and(|g| g.shape.is_none() && g.count.is_none())
+                };
+                return Referent::Draft(
+                    match self.last_group().filter(|g| !introduces || undescribed(g)) {
+                        Some(g) => g,
+                        None => self.add(here, String::new(), Some(Group::default())),
+                    },
+                );
             }
             NounKind::Shape => {}
             NounKind::None => {}
@@ -584,9 +627,31 @@ impl Reader<'_> {
             size: None,
             at: None,
             scale: None,
+            relative: None,
             group,
         });
         self.drafts.len() - 1
+    }
+
+    /// The thing a comparison names: a grid cell described by its words ("the
+    /// gold sphere"), else the latest thing of that kind with those words.
+    fn find(&self, named: &Named) -> Option<Referent> {
+        let same_kind = |noun: &str| same_kind(noun, &named.noun);
+        let has = |words: &[String]| named.words.iter().all(|w| words.contains(w));
+        let cell = self.drafts.iter().enumerate().rev().find_map(|(d, draft)| {
+            let g = draft.group.as_ref().filter(|_| same_kind(&draft.noun))?;
+            let (cell, _) = g
+                .cells
+                .iter()
+                .find(|(_, c)| !named.words.is_empty() && has(&c.words))?;
+            Some(Referent::Cell(d, *cell))
+        });
+        cell.or_else(|| {
+            self.drafts
+                .iter()
+                .rposition(|d| same_kind(&d.noun) && has(&d.words))
+                .map(Referent::Draft)
+        })
     }
 
     fn last_group(&self) -> Option<usize> {
@@ -596,7 +661,7 @@ impl Reader<'_> {
     fn group_of(&self, noun: &str) -> Option<usize> {
         self.drafts
             .iter()
-            .rposition(|d| d.group.is_some() && (d.noun == noun || noun == "one"))
+            .rposition(|d| d.group.is_some() && (same_kind(&d.noun, noun) || noun == "one"))
     }
 
     fn cell_change(&mut self, d: usize, c: Cell) -> &mut CellChange {
@@ -632,7 +697,45 @@ impl Reader<'_> {
             .or(self.focus.filter(|r| can_take(*r)))
     }
 
-    fn attach(&mut self, here: &str, f: &Found, mentions: &[Mention], tokens: &[Token]) {
+    /// What a fact describes: usually the thing named before it, but the
+    /// thing right after it when a comma sets the fact off from what came
+    /// before ("…, in the middle at (3,3) there is a larger gold sphere").
+    fn target_of(
+        &self,
+        f: &Found,
+        tokens: &[Token],
+        used: &[bool],
+        mentions: &[Mention],
+        can_take: impl Fn(Referent) -> bool,
+    ) -> Option<Referent> {
+        let set_off = match mentions.iter().rev().find(|m| m.end <= f.start) {
+            Some(before) => tokens[before.end..f.start]
+                .iter()
+                .any(|t| matches!(t, Token::Comma)),
+            None => true,
+        };
+        let after = mentions
+            .iter()
+            .find(|m| m.start >= f.end && can_take(m.referent))
+            .filter(|m| {
+                (f.end..m.start).all(|i| {
+                    (used[i] || is_noise(&tokens[i])) && !matches!(tokens[i], Token::Comma)
+                })
+            });
+        match after {
+            Some(m) if set_off => Some(m.referent),
+            _ => self.target(f.start, mentions, can_take),
+        }
+    }
+
+    fn attach(
+        &mut self,
+        here: &str,
+        f: &Found,
+        mentions: &[Mention],
+        tokens: &[Token],
+        used: &[bool],
+    ) {
         let is_group =
             |r: Referent| matches!(r, Referent::Draft(d) if self.drafts[d].group.is_some());
         let is_thing = |r: Referent| matches!(r, Referent::Draft(_) | Referent::Cell(..));
@@ -643,7 +746,12 @@ impl Reader<'_> {
             Fact::From(p) => {
                 self.camera.get_or_insert_with(Camera::default).position = Some(p.clone())
             }
-            Fact::Grid(..) | Fact::Spacing(_) | Fact::Colors(_) | Fact::Alternating => {
+            Fact::Grid(..)
+            | Fact::Spacing(_)
+            | Fact::Colors(_)
+            | Fact::Alternating
+            | Fact::NotAdjacent
+            | Fact::Corners(_) => {
                 let Some(Referent::Draft(d)) = self
                     .target(f.start, mentions, is_group)
                     .or(self.last_group().map(Referent::Draft))
@@ -656,27 +764,60 @@ impl Reader<'_> {
                     Fact::Grid(rows, columns) => g.shape = Some((*rows, *columns)),
                     Fact::Spacing(s) => g.spacing = Some(*s),
                     Fact::Colors(c) => g.colors = c.clone(),
+                    // Corners take the first color of a checkerboard.
+                    Fact::Corners(c) => {
+                        g.colors.retain(|x| x != c);
+                        g.colors.insert(0, c.clone());
+                    }
+                    Fact::NotAdjacent => self.r.push(
+                        Kind::Warning,
+                        here,
+                        "taken literally, two colors could never touch; read as alternating colors (a checkerboard)",
+                    ),
                     _ => {}
                 }
             }
             Fact::At(p) => {
-                match self.target(f.start, mentions, |r| is_thing(r) || r == Referent::Camera) {
+                match self.target_of(f, tokens, used, mentions, |r| {
+                    is_thing(r) || r == Referent::Camera
+                }) {
                     Some(Referent::Camera) => {
                         self.camera.get_or_insert_with(Camera::default).position = Some(p.clone())
                     }
                     Some(Referent::Draft(d)) => self.drafts[d].at = Some(p.clone()),
+                    // "at position (3,3)" said of a grid cell: row 3, column 3.
+                    Some(Referent::Cell(d, c)) => match p {
+                        Place::Floor(row, column)
+                            if row.fract() == 0.0
+                                && column.fract() == 0.0
+                                && *row >= 1.0
+                                && *column >= 1.0 =>
+                        {
+                            let at = Cell::At(*row as usize, *column as usize);
+                            self.cell_change(d, c);
+                            if let Some(entry) = self.drafts[d]
+                                .group
+                                .as_mut()
+                                .and_then(|g| g.cells.iter_mut().find(|(x, _)| *x == c))
+                            {
+                                entry.0 = at;
+                            }
+                        }
+                        _ => self.not_understood(here, &tokens[f.start..f.end]),
+                    },
                     _ => self.not_understood(here, &tokens[f.start..f.end]),
                 }
             }
-            Fact::Size(s) => match self.target(f.start, mentions, is_thing) {
+            Fact::Size(s) => match self.target_of(f, tokens, used, mentions, is_thing) {
                 Some(Referent::Draft(d)) => self.drafts[d].size = Some(*s),
                 _ => self.not_understood(here, &tokens[f.start..f.end]),
             },
-            Fact::Scale(k) => match self.target(f.start, mentions, is_thing) {
+            Fact::Scale(k) => match self.target_of(f, tokens, used, mentions, is_thing) {
                 Some(Referent::Draft(d)) => self.drafts[d].scale = Some(*k),
                 Some(Referent::Cell(d, c)) => self.cell_change(d, c).scale = Some(*k),
                 _ => self.not_understood(here, &tokens[f.start..f.end]),
             },
+            Fact::Relative(..) => self.compare(here, f, mentions, tokens, used),
             // A cell no mention claimed: "in the middle of it is a grid".
             Fact::Cell(_) => self.not_understood(here, &tokens[f.start..f.end]),
         }
@@ -718,6 +859,63 @@ impl Reader<'_> {
         }
     }
 
+    /// A size compared with another thing's, or with the rest of its kind.
+    fn compare(
+        &mut self,
+        here: &str,
+        f: &Found,
+        mentions: &[Mention],
+        tokens: &[Token],
+        used: &[bool],
+    ) {
+        let Fact::Relative(amount, than) = &f.fact else {
+            return;
+        };
+        let words = &tokens[f.start..f.end];
+        let factor = match *amount {
+            Amount::Exact(k) => k,
+            Amount::Vague(k) if self.understanding == Understanding::BestEffort => {
+                self.r.push(
+                    Kind::Invented,
+                    here,
+                    format!("\"{}\" read as {k} times the size (guessed)", spoken(words)),
+                );
+                k
+            }
+            Amount::Vague(_) => return self.not_understood(here, words),
+        };
+        let is_thing = |r: Referent| matches!(r, Referent::Draft(_) | Referent::Cell(..));
+        let than = match than {
+            Some(named) => match self.find(named) {
+                Some(found) => Some(found),
+                None => return self.not_understood(here, words),
+            },
+            None => None,
+        };
+        match (
+            self.target_of(f, tokens, used, mentions, |r| {
+                is_thing(r) && Some(r) != than
+            }),
+            than,
+        ) {
+            // "the center sphere is larger": larger than the rest of its grid.
+            (Some(Referent::Cell(d, c)), None) => self.cell_change(d, c).scale = Some(factor),
+            (Some(Referent::Cell(d, c)), Some(Referent::Draft(g))) if g == d => {
+                self.cell_change(d, c).scale = Some(factor)
+            }
+            // "the red and blue balls are smaller than the gold ball": the cell
+            // is the one that differs.
+            (Some(Referent::Draft(d)), Some(Referent::Cell(g, c))) if g == d => {
+                self.cell_change(d, c).scale = Some(tidy(1.0 / factor))
+            }
+            (Some(Referent::Draft(d)), None) => self.drafts[d].scale = Some(factor),
+            (Some(Referent::Draft(d)), Some(other)) => {
+                self.drafts[d].relative = Some((factor, other))
+            }
+            _ => self.not_understood(here, words),
+        }
+    }
+
     fn not_understood(&mut self, here: &str, tokens: &[Token]) {
         self.r.push(
             Kind::Unknown,
@@ -736,6 +934,12 @@ impl Reader<'_> {
             r,
             ..
         } = self;
+        let mut drafts = drafts;
+        for d in 0..drafts.len() {
+            if let Some((factor, other)) = drafts[d].relative {
+                drafts[d].size = Some(tidy(factor * size_of(&drafts, other)));
+            }
+        }
         let names = names(&drafts);
         let objects = drafts
             .iter()
@@ -867,6 +1071,13 @@ fn draft_node(
         grid.push(("spacing".into(), Node::Num(s)));
     }
     fields.push(("grid".into(), Node::Map(grid)));
+    // "a grid of red and blue spheres": the colors alternate; no member is
+    // red as a whole.
+    let description = description
+        .split(' ')
+        .filter(|w| !g.colors.iter().any(|c| c == w))
+        .collect::<Vec<_>>()
+        .join(" ");
     fields.push(("of".into(), Node::Str(description)));
     if !g.colors.is_empty() {
         fields.push((
@@ -875,14 +1086,31 @@ fn draft_node(
         ));
     }
     if !g.cells.is_empty() {
-        let cells = g
-            .cells
+        // "the middle" and "(3,3)" can be the same cell: one entry each.
+        let mut merged: Vec<((usize, usize), CellChange)> = Vec::new();
+        for (cell, change) in &g.cells {
+            let at = match cell {
+                Cell::Center => (rows.div_ceil(2), columns.div_ceil(2)),
+                Cell::At(r, c) => (*r, *c),
+            };
+            match merged.iter_mut().find(|(x, _)| *x == at) {
+                Some((_, m)) => {
+                    m.words.extend(
+                        change
+                            .words
+                            .iter()
+                            .filter(|w| !m.words.contains(w))
+                            .cloned()
+                            .collect::<Vec<_>>(),
+                    );
+                    m.scale = change.scale.or(m.scale);
+                }
+                None => merged.push((at, change.clone())),
+            }
+        }
+        let cells = merged
             .iter()
-            .map(|(cell, change)| {
-                let (row, column) = match cell {
-                    Cell::Center => (rows.div_ceil(2), columns.div_ceil(2)),
-                    Cell::At(r, c) => (*r, *c),
-                };
+            .map(|((row, column), change)| {
                 let mut f = Vec::new();
                 if !change.words.is_empty() {
                     f.push(("is".to_string(), Node::Str(change.words.join(" "))));
@@ -897,6 +1125,29 @@ fn draft_node(
     }
     push_common(&mut fields, d);
     Some((d.path.clone(), Node::Map(fields)))
+}
+
+/// A worked-out number to three places, as a person would write it.
+fn tidy(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+
+/// How large a thing is, in meters across: as given, or typical.
+fn size_of(drafts: &[Draft], r: Referent) -> f64 {
+    let own = |d: &Draft| d.size.unwrap_or(TYPICAL_SIZE) * d.scale.unwrap_or(1.0);
+    match r {
+        Referent::Draft(d) => own(&drafts[d]),
+        Referent::Cell(d, cell) => {
+            let scale = drafts[d]
+                .group
+                .as_ref()
+                .and_then(|g| g.cells.iter().find(|(c, _)| *c == cell))
+                .and_then(|(_, change)| change.scale)
+                .unwrap_or(1.0);
+            own(&drafts[d]) * scale
+        }
+        _ => TYPICAL_SIZE,
+    }
 }
 
 fn push_common(fields: &mut Vec<(String, Node)>, d: &Draft) {
@@ -958,6 +1209,11 @@ fn is_modifier(t: &Token) -> bool {
 }
 
 /// Whether a noun stands between two tokens (so a fact after it belongs to it).
+/// Two nouns for the same kind of thing: "ball" and "sphere".
+fn same_kind(a: &str, b: &str) -> bool {
+    a == b || phrase::shape_word(a).is_some_and(|k| phrase::shape_word(b) == Some(k))
+}
+
 fn crosses_noun(tokens: &[Token], from: usize, to: usize) -> bool {
     tokens[from..to]
         .iter()
@@ -1027,6 +1283,134 @@ mod tests {
 
     fn num(n: f64) -> Node {
         Node::Num(n)
+    }
+
+    fn read_loosely(text: &str) -> (Reading, Report) {
+        let mut r = Report::default();
+        (read("scene", text, Understanding::BestEffort, &mut r), r)
+    }
+
+    fn center(reading: &Reading) -> Option<&Node> {
+        reading.objects[0].1.get("cells").and_then(|c| c.get("3,3"))
+    }
+
+    #[test]
+    fn a_grid_with_no_count_is_guessed_only_with_best_effort() {
+        let text = "A grid of red and blue spheres.";
+        let (strict, r) = read_text(text);
+        assert!(strict.objects.is_empty(), "{r}");
+        let (loose, r) = read_loosely(text);
+        let grid = loose.objects[0].1.get("grid").unwrap();
+        assert_eq!(grid.get("rows"), Some(&num(5.0)), "{r}");
+        assert!(
+            r.entries
+                .iter()
+                .any(|e| e.kind == Kind::Invented && e.message.contains("5 by 5")),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn sizes_compared_exactly_and_vaguely() {
+        let (reading, r) =
+            read_text("A 5x5 grid of spheres. The center sphere is gold and 50% larger.");
+        assert_eq!(
+            center(&reading).and_then(|c| c.get("scale")),
+            Some(&num(1.5)),
+            "{r}"
+        );
+        // "much larger" is a guess: reported in strict reading, guessed with best effort.
+        let text = "A 5x5 grid of spheres. The center sphere is much larger.";
+        let (strict, r) = read_text(text);
+        assert!(center(&strict).is_none(), "{r}");
+        assert!(
+            r.entries
+                .iter()
+                .any(|e| e.kind == Kind::Unknown && e.message.contains("much larger")),
+            "{r}"
+        );
+        let (loose, r) = read_loosely(text);
+        assert_eq!(
+            center(&loose).and_then(|c| c.get("scale")),
+            Some(&num(2.0)),
+            "{r}"
+        );
+        // The rest compared with the one that differs: the middle is 1.5 times them.
+        let (reading, r) = read_text(
+            "A 5x5 grid of balls with a gold one in the middle. The other balls are smaller than the gold ball by a third.",
+        );
+        assert_eq!(
+            center(&reading).and_then(|c| c.get("scale")),
+            Some(&num(1.5)),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_size_compared_with_another_thing() {
+        let (reading, r) = read_text(
+            "A 5x5 grid of spheres, each 0.4 m across. The middle sphere is gold and twice as large. \
+             A cube 50% larger than the gold sphere.",
+        );
+        let cube = reading
+            .objects
+            .iter()
+            .find(|(_, o)| o.get("name") == Some(&Node::Str("cube".into())))
+            .unwrap();
+        assert_eq!(cube.1.get("size"), Some(&num(1.2)), "{r}");
+    }
+
+    #[test]
+    fn color_rules_people_say() {
+        let (reading, r) =
+            read_text("A 5x5 grid of blue and red spheres, the one in each corner being red.");
+        let colors = reading.objects[0].1.get("color");
+        assert_eq!(
+            colors,
+            Some(&Node::List(vec![
+                Node::Str("red".into()),
+                Node::Str("blue".into())
+            ])),
+            "{r}"
+        );
+        // Impossible taken literally: read as a checkerboard, with a note.
+        let (reading, r) = read_text(
+            "A 5x5 grid of red and blue balls. No red ball and blue ball are adjacent vertically or horizontally.",
+        );
+        assert!(reading.objects[0].1.get("color").is_some(), "{r}");
+        assert!(
+            r.entries
+                .iter()
+                .any(|e| e.kind == Kind::Warning && e.message.contains("checkerboard")),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_thing_named_before_the_grid_it_is_the_middle_of() {
+        let (reading, r) =
+            read_loosely("A gold ball exists in the middle of a grid of red and blue spheres.");
+        assert_eq!(reading.objects.len(), 1, "{r}");
+        assert_eq!(
+            center(&reading).and_then(|c| c.get("is")),
+            Some(&Node::Str("gold".into())),
+            "{r}"
+        );
+        assert_eq!(
+            reading.objects[0].1.get("of"),
+            Some(&Node::Str("ball".into())),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_fact_set_off_by_a_comma_describes_the_thing_after_it() {
+        let (reading, r) = read_loosely(
+            "There is a grid of red and blue spheres, five units on a side, in the middle at position (3,3) there is a larger gold sphere.",
+        );
+        let cell = center(&reading).unwrap();
+        assert_eq!(cell.get("scale"), Some(&num(1.5)), "{r}");
+        assert_eq!(reading.objects[0].1.get("at"), None, "{r}");
     }
 
     #[test]

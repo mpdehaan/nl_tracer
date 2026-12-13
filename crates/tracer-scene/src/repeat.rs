@@ -8,13 +8,21 @@ use crate::units;
 /// Keys a grid item uses itself; every other key is copied to each cell.
 const GRID_KEYS: &[&str] = &["grid", "of", "color", "colour", "cells", "at", "name"];
 
+/// Center-to-center spacing as a multiple of a member's size, when only one
+/// of the two is given (example 01: 0.4 m spheres, 1 m apart).
+const SPACING_PER_SIZE: f64 = 2.5;
+/// Spacing when neither is given.
+const TYPICAL_SPACING: f64 = 1.0;
+/// Keys that give a member's size.
+const SIZE_KEYS: &[&str] = &["size", "radius", "diameter", "width", "height", "depth"];
+
 /// Rows run from the back (row 1, farthest from a camera looking toward −z)
 /// to the front; columns from left to right.
 struct Layout {
     rows: usize,
     columns: usize,
-    /// Spacing between columns (x) and rows (z), center to center.
-    spacing: (f64, f64),
+    /// Spacing between columns (x) and rows (z), center to center, when given.
+    spacing: Option<(f64, f64)>,
 }
 
 /// When `fields` describe a grid, the description of every cell (its report
@@ -49,19 +57,56 @@ pub fn expand_grid(
         None => (0.0, None, 0.0),
     };
     let overrides = read_cells(get("cells"), &layout, &here("cells"), r);
-    let shared: Vec<(String, Node)> = fields
+    let mut shared: Vec<(String, Node)> = fields
         .iter()
         .filter(|(k, _)| !GRID_KEYS.contains(&k.as_str()))
         .cloned()
         .collect();
+    // Size and spacing: each follows from the other when only one is given.
+    let size = get("size")
+        .and_then(|v| units::parse_size(v).ok())
+        .map(|s| s.x.max(s.z));
+    // "small sphere" says its size in words.
+    let has_size = size.is_some()
+        || SIZE_KEYS.iter().any(|k| get(k).is_some())
+        || crate::phrase::read(&description).scale.is_some();
+    let spacing = match (layout.spacing, size) {
+        (Some(s), _) => s,
+        (None, Some(size)) => {
+            let s = size * SPACING_PER_SIZE;
+            r.push(
+                Kind::Invented,
+                here("grid.spacing"),
+                format!("{s:.2} m between cells ({SPACING_PER_SIZE} times their size)"),
+            );
+            (s, s)
+        }
+        (None, None) => {
+            r.push(
+                Kind::Invented,
+                here("grid.spacing"),
+                format!("{TYPICAL_SPACING} m between cells"),
+            );
+            (TYPICAL_SPACING, TYPICAL_SPACING)
+        }
+    };
+    if !has_size {
+        let size = spacing.0.min(spacing.1) / SPACING_PER_SIZE;
+        r.push(
+            Kind::Invented,
+            here("size"),
+            format!("each {size:.2} m across (the spacing over {SPACING_PER_SIZE})"),
+        );
+        shared.push(("size".into(), Node::Num(size)));
+    }
 
     let mut cells = Vec::with_capacity(layout.rows * layout.columns);
     for row in 1..=layout.rows {
         for column in 1..=layout.columns {
             let offset =
                 |i: usize, n: usize, step: f64| (i as f64 - 1.0 - (n as f64 - 1.0) / 2.0) * step;
-            let x = cx + offset(column, layout.columns, layout.spacing.0);
-            let z = cz + offset(row, layout.rows, layout.spacing.1);
+            let x = cx + offset(column, layout.columns, spacing.0);
+            let z = cz + offset(row, layout.rows, spacing.1);
             let mut cell = vec![(
                 "name".to_string(),
                 Node::Str(format!("{base} {row},{column}")),
@@ -110,9 +155,8 @@ fn read_layout(grid: &Node, at: &str, r: &mut Report) -> Option<Layout> {
     let mut layout = Layout {
         rows: 1,
         columns: 1,
-        spacing: (1.0, 1.0),
+        spacing: None,
     };
-    let mut spacing_given = false;
     for (k, v) in entries {
         let here = format!("{at}.{k}");
         let count = || {
@@ -130,14 +174,13 @@ fn read_layout(grid: &Node, at: &str, r: &mut Report) -> Option<Layout> {
                 None => r.push(Kind::Error, here, "expected a whole number of columns"),
             },
             "spacing" => {
-                spacing_given = true;
                 let read = match v {
                     Node::List(xz) if xz.len() == 2 => units::parse_length(&xz[0])
                         .and_then(|x| units::parse_length(&xz[1]).map(|z| (x, z))),
                     _ => units::parse_length(v).map(|s| (s, s)),
                 };
                 match read {
-                    Ok(s) => layout.spacing = s,
+                    Ok(s) => layout.spacing = Some(s),
                     Err(e) => r.push(Kind::Error, here, e),
                 }
             }
@@ -147,9 +190,6 @@ fn read_layout(grid: &Node, at: &str, r: &mut Report) -> Option<Layout> {
                 format!("'{other}' is not a grid setting (known: rows, columns, spacing)"),
             ),
         }
-    }
-    if !spacing_given {
-        r.push(Kind::Invented, format!("{at}.spacing"), "1 m between cells");
     }
     Some(layout)
 }
@@ -251,6 +291,26 @@ mod tests {
             "the cell's own look replaces the alternating color"
         );
         assert!(r.entries.is_empty(), "{r}");
+    }
+
+    #[test]
+    fn size_and_spacing_follow_from_each_other() {
+        let size_of = |src: &str| {
+            let mut r = Report::default();
+            let cells = expand_grid(&grid_fields(src), "objects[0]", &mut r).unwrap();
+            (
+                cells[0].1.get("size").cloned(),
+                cells[1].1.get("at").cloned(),
+                r,
+            )
+        };
+        // Neither given: 1 m apart, 0.4 m across, each reported once.
+        let (size, _, r) = size_of("grid: { rows: 2, columns: 2 }\nof: sphere\n");
+        assert_eq!(size, Some(Node::Num(0.4)));
+        assert_eq!(r.entries.len(), 2, "{r}");
+        // Only the size: 2.5 times it apart (columns at x = -0.5, 0.5).
+        let (_, at, _) = size_of("grid: { rows: 1, columns: 2 }\nof: sphere\nsize: 0.4\n");
+        assert_eq!(at, Some(Node::List(vec![Node::Num(0.5), Node::Num(0.0)])));
     }
 
     #[test]
