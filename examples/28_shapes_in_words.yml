@@ -1,0 +1,17 @@
+# Shapes and how they look, said in words: shape names, rotation, scaling,
+# glow, transparency, opacity and reflectiveness. The prose counterpart of
+# example 20.
+scene: |
+  Seven shapes stand in a row on a dark gray floor, about a meter apart.
+  From left to right: a red cube tilted 30 degrees, a clear glass cylinder
+  twice as tall as it is wide, a dull white cone lying on its side, a
+  mirror-like silver torus standing upright, a frosted green pyramid turned
+  upside down, a softly glowing orange sphere, and a translucent blue
+  dodecahedron rotated a quarter turn.
+  The cube is half transparent. The torus is stretched to twice its width.
+  The cone is opaque. The camera looks at the row from the front, a little
+  above it.
+render:
+  width: 1280
+  height: 720
+  seed: 1

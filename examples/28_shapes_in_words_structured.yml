@@ -1,0 +1,46 @@
+# Example 28 in exact keys: the picture its prose should produce. Frosted,
+# translucent and half-transparent need opacity and rough glass, which are
+# not built yet; until then they are drawn as clear tinted glass.
+objects:
+  - name: cube
+    is: a red glossy cube
+    size: 0.6
+    rotate: { roll: 30 }
+    at: [-3, 0]
+  - name: cylinder
+    is: a clear glass cylinder
+    size: [0.4, 0.8, 0.4]
+    at: [-2, 0]
+  - name: cone
+    is: a dull white cone
+    size: [0.5, 0.7, 0.5]
+    rotate: { roll: 90 }
+    at: [-1, 0]
+  - name: torus
+    is: a mirror silver torus
+    size: [1.0, 0.15, 0.5]
+    rotate: { pitch: 90 }
+    at: [0, 0]
+  - name: pyramid
+    is: a green glass pyramid
+    size: [0.6, 0.6, 0.6]
+    rotate: { roll: 180 }
+    at: [1, 0]
+  - name: sphere
+    is: a glowing orange sphere
+    glow: 0.8
+    size: 0.6
+    at: [2, 0]
+  - name: dodecahedron
+    is: a blue glass dodecahedron
+    size: 0.6
+    rotate: { yaw: 90 }
+    at: [3, 0]
+ground: dark gray
+camera:
+  position: [0, 2.4, 10.5]
+  look_at: [0, 0.3, 0]
+render:
+  width: 1280
+  height: 720
+  seed: 1

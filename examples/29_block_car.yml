@@ -1,0 +1,75 @@
+# A car a preschooler built from big painted wooden blocks: rectangles,
+# cubes, a triangle, cylinders and an arch. Written in exact keys so it
+# renders today; people describe it in their own words in
+# examples/fuzziness/29_block_car/, and the reader grows until those
+# descriptions build the same car.
+objects:
+  - name: base
+    is: a red painted block
+    size: [0.40, 0.06, 0.14]
+    at: [0, 0.10, 0]
+
+  - name: front left wheel
+    is: a black painted cylinder
+    size: [0.14, 0.04, 0.14]
+    rotate: { pitch: 90 }
+    at: [0.13, 0.07, 0.09]
+  - name: front right wheel
+    is: a black painted cylinder
+    size: [0.14, 0.04, 0.14]
+    rotate: { pitch: 90 }
+    at: [0.13, 0.07, -0.09]
+  - name: back left wheel
+    is: a black painted cylinder
+    size: [0.14, 0.04, 0.14]
+    rotate: { pitch: 90 }
+    at: [-0.13, 0.07, 0.09]
+  - name: back right wheel
+    is: a black painted cylinder
+    size: [0.14, 0.04, 0.14]
+    rotate: { pitch: 90 }
+    at: [-0.13, 0.07, -0.09]
+
+  - name: cabin
+    is: a yellow painted cube
+    size: 0.12
+    at: [-0.06, 0.19, 0]
+
+  - name: windshield
+    is: a blue painted prism
+    sides: 3
+    size: [0.10, 0.12, 0.10]
+    rotate: { pitch: 90 }
+    at: [0.04, 0.17, 0]
+
+  - name: hood
+    is: a green painted block
+    size: [0.10, 0.04, 0.12]
+    at: [0.14, 0.15, 0]
+
+  - name: headlight left
+    is: a small glowing yellow cylinder
+    size: [0.03, 0.01, 0.03]
+    rotate: { roll: 90 }
+    at: [0.205, 0.11, 0.045]
+  - name: headlight right
+    is: a small glowing yellow cylinder
+    size: [0.03, 0.01, 0.03]
+    rotate: { roll: 90 }
+    at: [0.205, 0.11, -0.045]
+
+  - name: trunk arch
+    is: orange painted
+    difference:
+      - { is: box, size: [0.12, 0.08, 0.12] }
+      - { is: cylinder, size: [0.07, 0.14, 0.07], rotate: { pitch: 90 }, at: [0, -0.04, 0] }
+    at: [-0.12, 0.17, 0]
+
+ground: cream
+camera:
+  position: [0.62, 0.38, 0.78]
+  look_at: [0, 0.11, 0]
+render:
+  width: 1280
+  height: 720
+  seed: 1
