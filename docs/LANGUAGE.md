@@ -217,7 +217,8 @@ The prose parser produces these, and they can be written directly:
     held_by: boy.right_hand          # attaches to a part
 ```
 
-`on`, `under`, `above`/`below` (`by:` a distance), `in`/`inside`, `left_of`/`right_of`
+`on` (✅: rests on the named thing's top, centered on it unless a side
+relation also places it), `under`, `above`/`below` (`by:` a distance), `in`/`inside`, `left_of`/`right_of`
 (camera-relative unless `relative_to:` says otherwise), `in_front_of`/`behind`
 (✅ these four: the thing rests on the floor beside the other, centered on
 it, `by:` apart, 0.5 m when not given, moved farther until it cuts into

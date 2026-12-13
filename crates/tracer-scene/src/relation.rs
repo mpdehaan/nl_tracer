@@ -164,63 +164,95 @@ fn overlaps((a, b): (Vec3, Vec3), (c, d): (Vec3, Vec3)) -> bool {
     a.x < d.x && c.x < b.x && a.y < d.y && c.y < b.y && a.z < d.z && c.z < b.z
 }
 
-/// Puts `entities[i]` beside the object named, centered on it across the
-/// side, resting on the floor, then moves it farther the same way until it
-/// cuts into nothing else (to the right of a grid's middle sphere means past
-/// the grid's right edge).
-pub fn place_beside(
+/// Where a thing goes relative to others: on top of one (`on: base`),
+/// beside one (`right_of: hood`), or both.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Placement {
+    pub on: Option<String>,
+    pub beside: Option<Beside>,
+}
+
+impl Placement {
+    pub fn is_given(&self) -> bool {
+        self.on.is_some() || self.beside.is_some()
+    }
+}
+
+/// Puts `entities[i]` where its placement says. On something, it rests on
+/// that thing's top, centered on it; beside something, it is centered on
+/// that thing across the side and `by:` apart, then moved farther the same
+/// way until it cuts into nothing else (to the right of a grid's middle
+/// sphere means past the grid's right edge). With both, `on` gives the
+/// height and `beside` the rest.
+pub fn place(
     entities: &mut [Entity],
     i: usize,
-    beside: &Beside,
+    placement: &Placement,
     (view, floor): (&View, f64),
     at: &str,
     r: &mut Report,
 ) {
-    let Some((lo, hi)) = bounds_of(entities, i, &beside.object) else {
-        r.push(
-            Kind::Unknown,
-            at,
-            format!(
-                "no object named '{}' to be {} of",
-                beside.object,
-                beside.side.word()
-            ),
-        );
-        return;
-    };
-    let gap = beside.by.unwrap_or_else(|| {
-        r.push(
-            Kind::Invented,
-            format!("{at}.by"),
-            format!("{TYPICAL_GAP} m apart"),
-        );
-        TYPICAL_GAP
-    });
-    let d = beside.side.direction(view);
     let mut probe = entities[i].clone();
     probe.center = Vec3::ZERO;
     let (own_lo, own_hi) = probe.placed_bounds();
-    let (_, own_back) = reach(own_lo, own_hi, d);
-    let middle = (lo + hi) * 0.5;
-    let (target_far, _) = reach(lo, hi, d);
-    let mut center = middle - d * middle.dot(d) + d * (target_far + gap - own_back);
-    center.y = floor - own_lo.y;
-    for _ in 0..CLEARING_STEPS {
-        let mine = (own_lo + center, own_hi + center);
-        let push = entities
-            .iter()
-            .enumerate()
-            .filter(|(j, e)| *j != i && overlaps(mine, e.placed_bounds()))
-            .map(|(_, e)| {
-                let (b_lo, b_hi) = e.placed_bounds();
-                reach(b_lo, b_hi, d).0 + gap - (center.dot(d) + own_back)
-            })
-            .fold(0.0, f64::max);
-        if push <= 0.0 {
-            break;
+    let support = placement.on.as_ref().and_then(|name| {
+        let found = bounds_of(entities, i, name);
+        if found.is_none() {
+            r.push(
+                Kind::Unknown,
+                format!("{at}.on"),
+                format!("no object named '{name}' to rest on"),
+            );
         }
-        center += d * push;
+        found
+    });
+    let mut center = support.map_or(entities[i].center, |(lo, hi)| (lo + hi) * 0.5);
+    if let Some(beside) = &placement.beside {
+        let here = format!("{at}.{}", beside.side.key());
+        let Some((lo, hi)) = bounds_of(entities, i, &beside.object) else {
+            r.push(
+                Kind::Unknown,
+                here,
+                format!(
+                    "no object named '{}' to be {} of",
+                    beside.object,
+                    beside.side.word()
+                ),
+            );
+            return;
+        };
+        let gap = beside.by.unwrap_or_else(|| {
+            r.push(
+                Kind::Invented,
+                format!("{here}.by"),
+                format!("{TYPICAL_GAP} m apart"),
+            );
+            TYPICAL_GAP
+        });
+        let d = beside.side.direction(view);
+        let (_, own_back) = reach(own_lo, own_hi, d);
+        let middle = (lo + hi) * 0.5;
+        let (target_far, _) = reach(lo, hi, d);
+        center = middle - d * middle.dot(d) + d * (target_far + gap - own_back);
+        center.y = support.map_or(floor, |(_, hi)| hi.y) - own_lo.y;
+        for _ in 0..CLEARING_STEPS {
+            let mine = (own_lo + center, own_hi + center);
+            let push = entities
+                .iter()
+                .enumerate()
+                .filter(|(j, e)| *j != i && overlaps(mine, e.placed_bounds()))
+                .map(|(_, e)| {
+                    let (b_lo, b_hi) = e.placed_bounds();
+                    reach(b_lo, b_hi, d).0 + gap - (center.dot(d) + own_back)
+                })
+                .fold(0.0, f64::max);
+            if push <= 0.0 {
+                break;
+            }
+            center += d * push;
+        }
     }
+    center.y = support.map_or(floor, |(_, hi)| hi.y) - own_lo.y;
     entities[i].center = center;
 }
 
@@ -272,6 +304,29 @@ mod tests {
         );
         let cube = named(&es, "cube");
         assert!((cube.center.z + 2.0).abs() < 1e-9, "{:?}", cube.center);
+    }
+
+    #[test]
+    fn a_thing_on_another_rests_on_its_top() {
+        let es = loaded(
+            "objects:\n  - name: base\n    is: box\n    size: [2, 0.5, 1]\n    at: [1, 0]\n  \
+             - name: cube\n    is: cube\n    size: 0.4\n    on: base\n  \
+             - name: hood\n    is: box\n    size: 0.2\n    on: base\n    right_of: { object: cube, by: 0 }\n",
+        );
+        let cube = named(&es, "cube");
+        assert!((cube.center.y - 0.7).abs() < 1e-9, "{:?}", cube.center);
+        assert!((cube.center.x - 1.0).abs() < 1e-9, "centered on the base");
+        let hood = named(&es, "hood");
+        assert!(
+            (hood.center.y - 0.6).abs() < 1e-9,
+            "on the base, not the floor: {:?}",
+            hood.center
+        );
+        assert!(
+            (hood.center.x - 1.3).abs() < 1e-9,
+            "right of the cube: {:?}",
+            hood.center
+        );
     }
 
     #[test]
