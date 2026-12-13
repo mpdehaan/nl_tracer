@@ -86,8 +86,22 @@ especially `open-source-systems.md`):
    block"), parts by path (`stairs.blue block`), grid members as
    `sphere[3,3]`.
 
+A comparison shapes the drawing: "squares alternating like a chessboard"
+carries alternation over even before tracer knows what a chessboard is, and
+"almost like an impossible tractor" carries the traits the speaker meant.
+Until resemblance is built (step 8), a comparison adds no thing of its own
+and the report says what it could not carry over.
+
 Progress is measured by fact scores on the fuzziness corpora, with blind
 descriptions of sibling scenes kept unopened until a step's end.
+
+**Scale is the constraint to watch.** The corpora so far are tiny; real use
+brings many more phrasings, synonyms and kinds of thing. Shape, size and
+material words now sit as tables in one file (`phrase.rs`), which will not
+hold many kinds of object or material: they move into the concept library
+(step 7), organized by kind, before that file grows much further. Each rule
+the reader gains must be a general one (a word class, a phrase position, a
+construction such as "the top of X"), never a phrase fitted to one scene.
 
 ## 3. Scene file (provisional)
 

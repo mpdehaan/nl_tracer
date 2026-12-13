@@ -139,6 +139,18 @@ pub fn is_thing(word: &str) -> bool {
     entry(word).is_some_and(|e| e.classes.first().is_some_and(|c| PHYSICAL.contains(c)))
 }
 
+/// Whether a word is only ever a noun or verb, never describing: "point",
+/// "grid", "layer" (not "square" or "upright").
+pub fn is_plain_noun(word: &str) -> bool {
+    entry(word).is_some_and(|e| e.parts.contains('n') && !e.parts.contains(['a', 's', 'r']))
+}
+
+/// Whether a word can describe something: it can be an adjective or an
+/// adverb ("rectangular", "wooden", "longer", "upright").
+pub fn can_describe(word: &str) -> bool {
+    entry(word).is_some_and(|e| e.parts.contains(['a', 's', 'r']))
+}
+
 /// The broader kinds of a word's most common noun sense, nearest first
 /// ("staircase" → "way", "artifact", "whole", …).
 pub fn kinds(word: &str) -> Vec<&'static str> {
@@ -193,6 +205,18 @@ mod tests {
         ] {
             assert!(!is_thing(w), "{w}");
         }
+    }
+
+    #[test]
+    fn describing_words_are_known_by_part_of_speech() {
+        for w in ["rectangular", "wooden", "longer", "upright", "square"] {
+            assert!(can_describe(w), "{w}");
+        }
+        for w in ["kid", "mailbox", "staircase", "blorf"] {
+            assert!(!can_describe(w), "{w}");
+        }
+        assert!(is_plain_noun("point") && is_plain_noun("layer"));
+        assert!(!is_plain_noun("square") && !is_plain_noun("blorf"));
     }
 
     #[test]

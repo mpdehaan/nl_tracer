@@ -15,6 +15,7 @@
 //!    the thing it belongs to: camera facts to the camera, grid facts to a
 //!    group, the rest to the nearest thing named before it.
 
+mod noun_phrase;
 mod patterns;
 mod size;
 mod words;
@@ -70,6 +71,10 @@ const CAMERA: &[&str] = &["camera", "view", "viewer"];
 /// Words for a group laid out in rows and columns.
 const GROUP: &[&str] = &["grid", "array", "lattice"];
 
+/// Shape words that name a group's outline right after its rows and columns:
+/// "a five by five square".
+const OUTLINE: &[&str] = &["square", "rectangle"];
+
 /// Words that pick members of a group: "each sphere", "neighboring spheres".
 const MEMBERS: &[&str] = &[
     "each",
@@ -87,7 +92,7 @@ const MIDDLE: &[&str] = &["middle", "center", "central"];
 /// next piece". Each names a thing of its own.
 const ORDINAL: &[&str] = &[
     "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
-    "next", "lowest", "highest", "tallest", "shortest",
+    "next", "last", "lowest", "highest", "tallest", "shortest",
 ];
 
 /// What a mention refers to.
@@ -145,6 +150,11 @@ struct Draft {
     extent: Extent,
     /// The ordinal that named it: "first", "next".
     ordinal: Option<String>,
+    /// A place in the description waiting for a thing ("the second piece",
+    /// "the top of this piece"): the next new thing named fills it.
+    is_position: bool,
+    /// The sentence it was named in, counted from 0.
+    sentence: usize,
     /// Said of every thing of its kind ("all blocks are glossy", "made of
     /// wooden blocks"), not a thing of its own: its words go to each of them.
     every: bool,
@@ -164,6 +174,39 @@ impl Draft {
         if !self.words.iter().any(|w| w == word) {
             self.words.push(word.to_string());
         }
+    }
+
+    /// Takes in a thing said to be this one: "the lowest step is a red
+    /// rectangle", "the second piece … a green rectangle". A name that only
+    /// says where ("piece", "top") gives way to the thing's own.
+    fn absorb(&mut self, new: Draft) {
+        if self.is_position || noun_kind(&self.noun) == NounKind::Generic || self.noun.is_empty() {
+            self.noun = new.noun;
+        }
+        for w in &new.words {
+            self.describe(w);
+        }
+        self.size = self.size.or(new.size);
+        self.scale = self.scale.or(new.scale);
+        self.extent.merge(new.extent);
+        self.group = self.group.take().or(new.group);
+        self.every |= new.every;
+        self.beside = self.beside.or(new.beside);
+        self.on = self.on.or(new.on);
+        self.region = self.region.or(new.region);
+        self.relative = self.relative.or(new.relative);
+        self.is_position = false;
+    }
+
+    /// Whether a thing walking along a row can follow it: on the ground,
+    /// one thing, and not placed in front of or behind another.
+    fn is_in_the_row(&self) -> bool {
+        self.on.is_none()
+            && !self.every
+            && !self.is_position
+            && self
+                .beside
+                .is_none_or(|(side, ..)| matches!(side, Side::Left | Side::Right))
     }
 }
 
@@ -187,6 +230,8 @@ struct Reader<'r> {
     grid_said: bool,
     /// The length one unit stands for, when the speaker says.
     unit: Option<f64>,
+    /// The sentence being read, counted from 0.
+    sentence: usize,
     unread: Vec<(String, String)>,
     r: &'r mut Report,
 }
@@ -210,11 +255,13 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
         earlier_focus: None,
         grid_said: false,
         unit: None,
+        sentence: 0,
         unread: Vec::new(),
         r,
     };
     for (n, sentence) in sentences.iter().enumerate() {
         let here = format!("{at}, sentence {}", n + 1);
+        reader.sentence = n;
         reader.read_sentence(&here, &sentence.text, &sentence.tokens);
     }
     reader.finish()
@@ -222,7 +269,7 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
 
 /// Every word tracer's prose reading knows, as written in its tables.
 fn vocabulary() -> impl Iterator<Item = &'static str> {
-    let tables = [CAMERA, GROUP, MEMBERS, MIDDLE, ORDINAL];
+    let tables = [CAMERA, GROUP, OUTLINE, MEMBERS, MIDDLE, ORDINAL];
     phrase::words()
         .chain(lexicon::function_words())
         .chain(tables.into_iter().flatten().copied())
@@ -297,15 +344,32 @@ impl Reader<'_> {
                 self.r.push(Kind::NotYet, here, line);
             }
         }
-        let mut things: Vec<String> = Vec::new();
-        for run in leftover_runs(tokens, &used, &mentions) {
-            for thing in run.split(' ').filter(|w| is_unknown_thing(w)) {
-                if !things.iter().any(|t| t == thing) {
-                    things.push(thing.to_string());
-                    let line = format!("'{thing}': a thing tracer doesn't know yet, in \"{text}\"");
-                    self.r.push(Kind::Unknown, here, line);
-                }
+        let is_noun = |j: usize| {
+            in_mention(j)
+                || tokens[j].text().is_some_and(|w| {
+                    tracer_scene::dictionary::is_thing(w)
+                        && !tracer_scene::dictionary::can_describe(w)
+                })
+        };
+        let mut things: Vec<&str> = Vec::new();
+        for (i, t) in tokens.iter().enumerate() {
+            let Some(w) = t.text() else { continue };
+            if unused(i)
+                && !things.contains(&w)
+                && noun_phrase::is_unknown_thing(tokens, i, is_noun)
+            {
+                things.push(w);
+                let line = format!("'{w}': a thing tracer doesn't know yet, in \"{text}\"");
+                self.r.push(Kind::Unknown, here, line);
             }
+            // A describing word read as part of a noun phrase, with no
+            // meaning yet: "wooden blocks".
+            if in_mention(i) && noun_phrase::is_unknown_describer(w) {
+                let line = format!("not understood: \"{w}\" describing a thing in \"{text}\"");
+                self.r.push(Kind::Unknown, here, line);
+            }
+        }
+        for run in leftover_runs(tokens, &used, &mentions) {
             self.r.push(
                 Kind::Unknown,
                 here,
@@ -325,14 +389,51 @@ impl Reader<'_> {
         facts: &mut Vec<Found>,
     ) -> Vec<Mention> {
         let mut out: Vec<Mention> = Vec::new();
+        // Where each clause began: (its comma, things named, mentions made).
+        let mut clauses = vec![(0, self.drafts.len(), 0)];
+        // A top part waiting for its whole: "the top of this piece".
+        let mut part: Option<usize> = None;
         for i in 0..tokens.len() {
+            if tokens[i] == Token::Comma {
+                clauses.push((i, self.drafts.len(), out.len()));
+                continue;
+            }
             let Some(text) = tokens[i].text() else {
                 continue;
             };
             if used[i] {
                 continue;
             }
-            let kind = noun_kind(text);
+            if text == "or" {
+                self.choose_alternative(here, tokens, i, &clauses, &mut out);
+                continue;
+            }
+            if noun_phrase::is_top_part(tokens, i) {
+                let start = i - usize::from(i > 0 && noun_phrase::is_modifier(&tokens[i - 1]));
+                let d = self.add(here, text.to_string(), None);
+                self.drafts[d].is_position = true;
+                part = Some(d);
+                used[start..=i].iter_mut().for_each(|u| *u = true);
+                out.push(Mention {
+                    start,
+                    end: i + 1,
+                    referent: Referent::Draft(d),
+                });
+                continue;
+            }
+            // "just one blue rectangle": "one" counts the noun after it.
+            if text == "one" && self.counts_a_noun(tokens, i) {
+                continue;
+            }
+            let outlines_a_grid = OUTLINE.contains(&text)
+                && facts
+                    .iter()
+                    .any(|f| matches!(f.fact, Fact::Grid(..)) && f.end == i);
+            let kind = if outlines_a_grid {
+                NounKind::Group
+            } else {
+                noun_kind(text)
+            };
             if kind == NounKind::None {
                 continue;
             }
@@ -342,11 +443,19 @@ impl Reader<'_> {
                 t.text()
                     .is_some_and(|w| matches!(noun_kind(w), NounKind::Shape | NounKind::Generic))
             };
-            if is_thing_noun(&tokens[i])
-                && tokens
-                    .get(i + 1)
-                    .is_some_and(|t| !used[i + 1] && is_thing_noun(t))
-            {
+            // "stair steps", "a square grid", "each square point": a noun
+            // right before another noun says what kind; the last names it.
+            let is_noun_after = tokens.get(i + 1).is_some_and(|t| {
+                !used[i + 1]
+                    && (is_thing_noun(t)
+                        || t.text().is_some_and(|w| {
+                            noun_kind(w) == NounKind::Group
+                                || class_of(t).is_none()
+                                    && !is_word(w)
+                                    && tracer_scene::dictionary::is_plain_noun(w)
+                        }))
+            });
+            if is_thing_noun(&tokens[i]) && is_noun_after {
                 continue;
             }
             // The words before the noun that belong to it.
@@ -354,11 +463,38 @@ impl Reader<'_> {
             if start > 0 && !used[start - 1] && is_thing_noun(&tokens[start - 1]) {
                 start -= 1;
             }
-            while start > 0 && !used[start - 1] && is_modifier(&tokens[start - 1]) {
+            while start > 0 && !used[start - 1] && noun_phrase::is_modifier(&tokens[start - 1]) {
                 start -= 1;
             }
+            // "the top of this piece", "the second piece of stair": the
+            // whole a part belongs to, met before or not a thing at all.
+            let whole = noun_phrase::is_whole(tokens, start)
+                || start == i
+                    && i >= 2
+                    && tokens[i - 1].text() == Some("of")
+                    && singular(text) == text
+                    && matches!(kind, NounKind::Shape | NounKind::Generic)
+                    && noun_phrase::is_noun_before_of(tokens, i - 2);
             let modifiers: Vec<&Token> = tokens[start..i].iter().collect();
             used[start..=i].iter_mut().for_each(|u| *u = true);
+            // "sits there like a square": what a thing is like describes it;
+            // it is not a second thing in the scene. What carries over from
+            // the comparison is not read yet.
+            // ("I'd like a white floor" is a wish, not a comparison.)
+            let wishes = start >= 2
+                && matches!(
+                    class_of(&tokens[start - 2]),
+                    Some(WordClass::Speaker | WordClass::Modal)
+                );
+            if start > 0 && class_of(&tokens[start - 1]) == Some(WordClass::Likeness) && !wishes {
+                used[start - 1] = true;
+                let line = format!(
+                    "\"like {}\": a comparison; what carries over from it is not read yet",
+                    spoken(&tokens[start..=i])
+                );
+                self.r.push(Kind::NotYet, here, line);
+                continue;
+            }
             let next_mention_start = tokens.len();
             // A cell fact after the noun, before the next comma-free noun.
             let is_cell = |f: &Found| matches!(f.fact, Fact::Cell(_));
@@ -396,7 +532,8 @@ impl Reader<'_> {
                     referent: Referent::Draft(g),
                 });
             }
-            let referent = self.resolve(
+            let named = self.drafts.len();
+            let mut referent = self.resolve(
                 here,
                 kind,
                 text,
@@ -404,6 +541,29 @@ impl Reader<'_> {
                 cell.map(|k| &facts[k].fact),
                 &out,
             );
+            let is_new = self.drafts.len() > named;
+            if whole {
+                if is_new {
+                    self.drafts.truncate(named);
+                    continue;
+                }
+                if let Some(p) = part.take() {
+                    self.drafts[p].on = Some(referent);
+                }
+                out.push(Mention {
+                    start,
+                    end: i + 1,
+                    referent,
+                });
+                continue;
+            }
+            if is_new && let Referent::Draft(d) = referent {
+                if kind == NounKind::Generic {
+                    self.drafts[d].is_position = true;
+                } else if let Some(p) = self.fill_position(d) {
+                    referent = Referent::Draft(p);
+                }
+            }
             if let (Some(k), Referent::Cell(..)) = (cell, referent) {
                 facts.remove(k);
             }
@@ -455,11 +615,23 @@ impl Reader<'_> {
                 continue;
             }
             let between = &tokens[mentions[k - 1].end..mentions[k].start];
-            let says_is = between
-                .iter()
-                .any(|t| matches!(t, Token::Word { stem, .. } if stem == "be"))
-                && (mentions[k - 1].end..mentions[k].start)
-                    .all(|i| (used[i] || is_noise(&tokens[i])) && tokens[i] != Token::Comma);
+            let is_be = |t: &Token| matches!(t, Token::Word { stem, .. } if stem == "be");
+            // "the tread, is an orange piece": a comma may set the subject
+            // off when nothing else is said between ("a yellow cube, and
+            // behind that there is a white cube" is two things); none may
+            // follow the verb.
+            let set_off = between.contains(&Token::Comma);
+            let carries_nothing = |i: usize| {
+                if set_off {
+                    is_noise(&tokens[i]) && !used[i]
+                } else {
+                    is_noise(&tokens[i]) || used[i]
+                }
+            };
+            let says_is = between.iter().position(is_be).is_some_and(|v| {
+                !between[v..].contains(&Token::Comma)
+                    && (mentions[k - 1].end..mentions[k].start).all(carries_nothing)
+            });
             let (Referent::Draft(x), Referent::Draft(y)) = (a, b) else {
                 k += 1;
                 continue;
@@ -471,22 +643,13 @@ impl Reader<'_> {
                 && self.drafts[x].group.is_none()
                 && tokens[mentions[k].start..mentions[k].end]
                     .iter()
-                    .any(|t| matches!(t.text(), Some("a" | "an")));
+                    .any(|t| matches!(t.text(), Some("a" | "an" | "one")));
             if !(says_is && introduced) {
                 k += 1;
                 continue;
             }
             let new = self.drafts.pop().expect("y is the last draft");
-            let thing = &mut self.drafts[x];
-            if noun_kind(&thing.noun) == NounKind::Generic || thing.noun.is_empty() {
-                thing.noun = new.noun;
-            }
-            for w in &new.words {
-                thing.describe(w);
-            }
-            thing.size = thing.size.or(new.size);
-            thing.scale = thing.scale.or(new.scale);
-            thing.extent.merge(new.extent);
+            self.drafts[x].absorb(new);
             mentions.remove(k);
             for m in mentions.iter_mut().filter(|m| m.referent == b) {
                 m.referent = a;
@@ -516,7 +679,9 @@ impl Reader<'_> {
             .iter()
             .find(|w| ORDINAL.contains(w))
             .map(|w| w.to_string());
-        let introduces = words.iter().any(|w| matches!(*w, "a" | "an" | "another"))
+        let introduces = words
+            .iter()
+            .any(|w| matches!(*w, "a" | "an" | "another" | "one"))
             || modifiers.iter().any(|t| matches!(t, Token::Number(_)))
             || ordinal.is_some();
         let members = words.iter().any(|w| MEMBERS.contains(w));
@@ -582,6 +747,12 @@ impl Reader<'_> {
                 if let Some(d) = self.described_by(&looks) {
                     return Referent::Draft(d);
                 }
+                // "this piece", "the stair section": the thing talked about.
+                if looks.is_empty()
+                    && let Some(focus @ Referent::Draft(_)) = self.focus
+                {
+                    return focus;
+                }
             }
             NounKind::Generic | NounKind::Shape | NounKind::None => {}
         }
@@ -638,6 +809,66 @@ impl Reader<'_> {
         Referent::Draft(d)
     }
 
+    /// "made from a blue cube and another cube, or from one blue rectangle":
+    /// of alternatives, the last one said is taken. The things named in the
+    /// clause before "or" are dropped, and the report says so.
+    fn choose_alternative(
+        &mut self,
+        here: &str,
+        tokens: &[Token],
+        or: usize,
+        clauses: &[(usize, usize, usize)],
+        out: &mut Vec<Mention>,
+    ) {
+        let Some(&(_, named, mentioned)) = clauses.iter().rev().find(|c| c.0 + 1 < or) else {
+            return;
+        };
+        let dropped: Vec<String> = (named..self.drafts.len())
+            .rev()
+            .take_while(|&d| !self.drafts[d].is_position)
+            .map(|d| self.drafts[d].noun.clone())
+            .collect();
+        if dropped.is_empty() {
+            return;
+        }
+        self.drafts.truncate(self.drafts.len() - dropped.len());
+        out.truncate(mentioned);
+        self.focus = out.last().map(|m| m.referent).or(self.earlier_focus);
+        let rest = spoken(&tokens[or + 1..]);
+        self.r.push(
+            Kind::Invented,
+            here,
+            format!("of the alternatives joined by \"or\", read the last: \"{rest}\""),
+        );
+    }
+
+    /// Whether "one" at `i` counts the noun after it ("one blue rectangle")
+    /// rather than standing for a thing ("the red one").
+    fn counts_a_noun(&self, tokens: &[Token], i: usize) -> bool {
+        tokens[i + 1..]
+            .iter()
+            .find(|t| !t.text().is_some_and(is_look_word))
+            .and_then(Token::text)
+            .is_some_and(|w| matches!(noun_kind(w), NounKind::Shape | NounKind::Generic))
+    }
+
+    /// A new thing `d` fills the place left open just before it: "the next
+    /// piece of the stair, where we see a green rectangle". The place must be
+    /// named in this sentence or the one before.
+    fn fill_position(&mut self, d: usize) -> Option<usize> {
+        let new = &self.drafts[d];
+        if d + 1 != self.drafts.len() || new.every || new.is_position {
+            return None;
+        }
+        let p = (0..d).rev().find(|&p| {
+            let place = &self.drafts[p];
+            place.is_position && place.sentence + 1 >= self.sentence
+        })?;
+        let new = self.drafts.pop().expect("d is the last draft");
+        self.drafts[p].absorb(new);
+        Some(p)
+    }
+
     fn add(&mut self, here: &str, noun: String, group: Option<Group>) -> usize {
         self.drafts.push(Draft {
             path: here.to_string(),
@@ -653,6 +884,8 @@ impl Reader<'_> {
             every: false,
             extent: Extent::default(),
             ordinal: None,
+            is_position: false,
+            sentence: self.sentence,
             group,
         });
         self.drafts.len() - 1
@@ -927,12 +1160,12 @@ impl Reader<'_> {
                 let Some(Referent::Draft(d)) = subject else {
                     return self.not_understood(here, &tokens[f.start..f.end]);
                 };
-                // "off to the right": of what came before.
+                // "off to the right", "to the right again": of the last thing
+                // along the row.
                 let other = other.or_else(|| {
-                    self.drafts
-                        .iter()
-                        .enumerate()
-                        .rposition(|(e, _)| e != d)
+                    (0..self.drafts.len())
+                        .rev()
+                        .find(|&e| e != d && self.drafts[e].is_in_the_row())
                         .map(Referent::Draft)
                 });
                 match other {
@@ -1190,12 +1423,14 @@ impl Reader<'_> {
             }
         }
         spread_to_every(&mut drafts, r);
+        leave_out_empty_places(&mut drafts, r);
         let boxes = size::boxes(&drafts, unit);
         let names = names(&drafts);
         let objects = drafts
             .iter()
             .zip(&names)
             .zip(&boxes)
+            .filter(|((d, _), _)| !d.is_position)
             .filter_map(|((d, name), measured)| {
                 let (path, mut object) = draft_object(d, name, understanding, r)?;
                 if let Some([w, h, depth]) = *measured {
@@ -1261,6 +1496,29 @@ impl Reader<'_> {
             camera,
             ground: (!ground.is_empty()).then(|| ground.join(" ")),
             unread,
+        }
+    }
+}
+
+/// A place named but never filled ("the second piece", with nothing said
+/// to be there) is not drawn; what was placed against it loses that place.
+fn leave_out_empty_places(drafts: &mut [Draft], r: &mut Report) {
+    let empty =
+        |drafts: &[Draft], x: Referent| matches!(x, Referent::Draft(p) if drafts[p].is_position);
+    for d in 0..drafts.len() {
+        if drafts[d].is_position {
+            let line = format!(
+                "\"{}\": a place named but never said to hold anything; not drawn",
+                drafts[d].noun
+            );
+            r.push(Kind::Unknown, &drafts[d].path, line);
+            continue;
+        }
+        if drafts[d].on.is_some_and(|x| empty(drafts, x)) {
+            drafts[d].on = None;
+        }
+        if drafts[d].beside.is_some_and(|(_, x, _)| empty(drafts, x)) {
+            drafts[d].beside = None;
         }
     }
 }
@@ -1558,24 +1816,6 @@ fn noun_kind(text: &str) -> NounKind {
     }
 }
 
-/// A word before a noun that belongs to it: an article, a number, a member
-/// word ("each"), "middle", or a describing word.
-fn is_modifier(t: &Token) -> bool {
-    match t {
-        Token::Number(_) => true,
-        Token::Word { text, .. } => {
-            matches!(
-                text.as_str(),
-                "a" | "an" | "another" | "the" | "this" | "that" | "these" | "those"
-            ) || MEMBERS.contains(&text.as_str())
-                || MIDDLE.contains(&text.as_str())
-                || ORDINAL.contains(&text.as_str())
-                || is_look_word(text)
-        }
-        _ => false,
-    }
-}
-
 /// Whether a noun stands between two tokens (so a fact after it belongs to it).
 /// Two nouns for the same kind of thing: "ball" and "sphere".
 fn same_kind(a: &str, b: &str) -> bool {
@@ -1586,12 +1826,6 @@ fn crosses_noun(tokens: &[Token], from: usize, to: usize) -> bool {
     tokens[from..to]
         .iter()
         .any(|t| t.text().is_some_and(|w| noun_kind(w) == NounKind::Shape))
-}
-
-/// Whether a word names a physical thing (by the dictionary) that tracer has
-/// no word for: "staircase", "kid".
-fn is_unknown_thing(w: &str) -> bool {
-    !is_word(w) && tracer_scene::dictionary::is_thing(w)
 }
 
 /// Runs of words neither a fact nor a mention used, and that carry meaning.
@@ -2014,6 +2248,19 @@ mod tests {
         // Sentences naming nothing tracer knows are unread whole.
         assert_eq!(reading.unread.len(), 2, "{:?}", reading.unread);
         assert_eq!(reading.objects.len(), 1);
+    }
+
+    #[test]
+    fn a_comparison_adds_no_thing_of_its_own_but_a_wish_does() {
+        let (reading, r) =
+            read_text("A big red cube sits there like a square. I'd like a white floor.");
+        assert_eq!(reading.objects.len(), 1, "{r}");
+        assert!(
+            r.of(Kind::NotYet)
+                .any(|e| e.message.contains("a comparison")),
+            "{r}"
+        );
+        assert_eq!(reading.ground, Some(Node::Str("white".into())), "{r}");
     }
 
     #[test]

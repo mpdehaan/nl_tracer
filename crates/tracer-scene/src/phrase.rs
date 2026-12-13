@@ -133,7 +133,7 @@ const SHAPES: &[(&[&str], ShapeWord)] = &[
         ],
         ShapeWord::Box,
     ),
-    (&["cube", "cubes"], ShapeWord::Cube),
+    (&["cube", "cubes", "square", "squares"], ShapeWord::Cube),
     (&["prism", "prisms"], ShapeWord::Prism),
     (&["ground", "floor", "plane"], ShapeWord::Ground),
     (

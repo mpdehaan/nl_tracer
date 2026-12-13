@@ -103,7 +103,9 @@ const FUNCTION_WORDS: &[(&[&str], WordClass)] = &[
     ),
     (&["color", "pattern", "size"], WordClass::Quality),
     (
-        &["piece", "thing", "object", "part", "shape"],
+        &[
+            "piece", "thing", "object", "part", "shape", "unit", "section",
+        ],
         WordClass::Generic,
     ),
     (&["each", "every", "all"], WordClass::Each),
