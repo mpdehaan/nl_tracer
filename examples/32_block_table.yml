@@ -1,0 +1,46 @@
+# A little table built from painted wooden blocks: four black cylinder legs,
+# a flat brown top, and two things on the top. Written in exact keys so it
+# renders today; people describe it in their own words in
+# examples/fuzziness/32_block_table/, kept unopened until a step's end.
+objects:
+  - name: front left leg
+    is: a black painted cylinder
+    size: [0.06, 0.4, 0.06]
+    at: [-0.3, 0.2, 0.18]
+  - name: front right leg
+    is: a black painted cylinder
+    size: [0.06, 0.4, 0.06]
+    at: [0.3, 0.2, 0.18]
+  - name: back left leg
+    is: a black painted cylinder
+    size: [0.06, 0.4, 0.06]
+    at: [-0.3, 0.2, -0.18]
+  - name: back right leg
+    is: a black painted cylinder
+    size: [0.06, 0.4, 0.06]
+    at: [0.3, 0.2, -0.18]
+
+  # The top rests on all four legs.
+  - name: table top
+    is: a brown painted block
+    size: [0.8, 0.05, 0.5]
+    at: [0, 0.425, 0]
+
+  # On the top: an orange ball on the left, a small white cube on the right.
+  - name: orange ball
+    is: an orange painted sphere
+    size: 0.14
+    at: [-0.2, 0.52, 0]
+  - name: white cube
+    is: a white painted cube
+    size: 0.1
+    at: [0.2, 0.5, 0.05]
+
+ground: cream
+camera:
+  position: [-1.0, 1.1, 1.8]
+  look_at: [0, 0.3, 0]
+render:
+  width: 1280
+  height: 720
+  seed: 1

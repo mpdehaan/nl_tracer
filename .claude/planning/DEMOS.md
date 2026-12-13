@@ -25,6 +25,14 @@ built in exact keys first, then prose, and scored by facts with tolerance:
 - **R7** jointed parts and states: mailbox variations.
 - **R8** verbs as small posed scenes: 08 boy and mailbox.
 
+**The compiler rebuild**, in order, each step replacing what it supersedes
+(design in `docs/DESIGN.md` §2): 0 honest measures and two bugs (name
+collision, missing vocabulary), sibling scenes for blind descriptions; 1 word
+classes and the dictionary; 2 one noun-phrase reader for prose and `is:`; 3
+phrasing rows by word class, family by family; 4 discourse; 5 relative values
+solved in the scene; 6 one relation table; 7 concepts and their merge; 8
+resemblance and remarks.
+
 The plan of attack (decided): stairs and the block car (R0–R2), then spaces
 (one idea for inside and outside: ground, walls or open sky, openings), then
 people and poses (research first: a jointed figure, poses as joint angles

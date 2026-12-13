@@ -47,6 +47,48 @@ compiled into exact keys first (crate `tracer-lang`; `tracer compile` prints
 the result), so prose and keys reach the semantic graph (crate
 `tracer-scene`) by one path.
 
+**How the compiler reads** (decided; research in `docs/research/`,
+especially `open-source-systems.md`):
+
+1. **Word classes.** One lexicon gives every word its classes and senses (thing,
+   part, region, dimension, color and color modifier, material, finish, relief,
+   pattern, overall / side / proportion size words, degree, hedge, quantifier,
+   ordinal, unit, relation, pronoun, negation, verb kinds). Each class keeps its
+   own table beside the code that gives it behavior; the lexicon only indexes
+   them. Open English WordNet tells real English from typos, physical-thing
+   nouns from others, and the nearest written concept. The `is:` phrase reader
+   uses the same lexicon.
+2. **Phrases.** Flat chunks over word classes: noun phrases, measures,
+   relation phrases, predicates; the verb is found first. Measures build
+   bottom up as typed values. All matches are collected and settled by one
+   rule (longest, earliest, table order); where classes cannot decide, the
+   alternatives wait for later passes.
+3. **Kinds of meaning.** About a dozen frames (exists, naming, relation,
+   has-part, made-of, dimension, comparison, orientation, appearance,
+   arrangement, light, camera, define, remark), each a statement, instruction
+   or remark, with polarity and certainty. Each slot decides whether a mention
+   may create a thing. The existing matcher is kept and its slots typed by
+   word class; tables shrink family by family; no row names a scene noun.
+4. **Discourse.** One reader for the whole file. Things keep every name and
+   word said of them; groups know their members; a tour cursor follows "next",
+   "again", "beyond it"; speaker definitions (units, "we call these rows") are
+   kept. Reference runs in ordered passes from precise to loose (names, exact
+   phrase, "X is a Y", head noun with every known modifier, kind or generic
+   word, a part of something, pronouns and "the one"); a modifier clash blocks
+   a link; things under negation or doubt cannot be referred to; salience only
+   breaks ties. Every choice is reported.
+5. **Emit.** No arithmetic: relative and hedged values are written as keys
+   (`height: { times: 2, of: red block }`, `{ about: }`, `{ same_as: }`) and
+   solved in `tracer-scene`, which adds constraints a sentence at a time,
+   strongest rank winning (said, borrowed, concept default, scene default).
+   Changes to parts are written inside `parts:` (`parts: { wheels: { is:
+   chrome } }`). Things from prose are named from the description ("blue
+   block"), parts by path (`stairs.blue block`), grid members as
+   `sphere[3,3]`.
+
+Progress is measured by fact scores on the fuzziness corpora, with blind
+descriptions of sibling scenes kept unopened until a step's end.
+
 ## 3. Scene file (provisional)
 
 The full structured vocabulary (target and status) is in [LANGUAGE.md](LANGUAGE.md).

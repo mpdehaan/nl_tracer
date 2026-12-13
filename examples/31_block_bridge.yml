@@ -1,0 +1,43 @@
+# A bridge built from painted wooden blocks: two towers with a long plank
+# across them and a cone on top in the middle. Written in exact keys so it
+# renders today; people describe it in their own words in
+# examples/fuzziness/31_block_bridge/, kept unopened until a step's end.
+#
+# Blocks are 20 cm on a side. Every block rests on another or on the floor.
+objects:
+  # Left tower: a red cube with a yellow cube on top.
+  - name: red cube
+    is: a red painted cube
+    size: 0.2
+    at: [-0.4, 0.1, 0]
+  - name: yellow cube
+    is: a yellow painted cube
+    size: 0.2
+    at: [-0.4, 0.3, 0]
+
+  # Right tower: one blue cylinder as tall as the two cubes.
+  - name: blue cylinder
+    is: a blue painted cylinder
+    size: [0.2, 0.4, 0.2]
+    at: [0.4, 0.2, 0]
+
+  # The plank across both towers, sticking out a little past each.
+  - name: green plank
+    is: a green painted block
+    size: [1.1, 0.08, 0.24]
+    at: [0, 0.44, 0]
+
+  # A purple cone standing on the middle of the plank.
+  - name: purple cone
+    is: a purple painted cone
+    size: [0.16, 0.2, 0.16]
+    at: [0, 0.58, 0]
+
+ground: cream
+camera:
+  position: [-1.2, 1.0, 2.4]
+  look_at: [0, 0.3, 0]
+render:
+  width: 1280
+  height: 720
+  seed: 1
