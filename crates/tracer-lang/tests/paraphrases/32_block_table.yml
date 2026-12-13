@@ -1,0 +1,5 @@
+# Variations of examples/32_block_table.yml in examples/fuzziness/32_block_table/: your
+# descriptions, scored by facts.
+
+reference: 32_block_table.yml
+minimum: 0

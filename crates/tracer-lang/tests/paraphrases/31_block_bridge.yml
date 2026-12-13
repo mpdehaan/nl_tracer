@@ -1,0 +1,5 @@
+# Variations of examples/31_block_bridge.yml in examples/fuzziness/31_block_bridge/: your
+# descriptions, scored by facts.
+
+reference: 31_block_bridge.yml
+minimum: 0
