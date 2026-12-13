@@ -1,8 +1,10 @@
 //! Paraphrase corpora: many ways a person might describe one example scene.
-//! Each corpus in `tests/paraphrases/` names its example; every scene under
-//! `same` (and every scene the `combine` lists make) should mean exactly what
-//! the example means, and every scene under `different` must not. The number
-//! understood is a score that must not fall below the corpus's `minimum`.
+//! Each corpus in `tests/paraphrases/` names its example, whose variations
+//! are scene files in `examples/fuzziness/<corpus>/`: every `same-` file (and
+//! every scene the corpus's `combine` lists make) should mean exactly what the
+//! example means, and every `near-miss-` file must not. `loose-` files are
+//! vaguer and only printed for now. The number understood is a score that
+//! must not fall below the corpus's `minimum`.
 //!
 //! `make -f Makefile.dev paraphrases` prints each corpus's score and the first
 //! difference of each scene not understood.
@@ -98,8 +100,9 @@ struct Corpus {
     name: String,
     reference: String,
     minimum: usize,
-    same: Vec<String>,
-    different: Vec<String>,
+    /// (file name, scene file text) of each `same-` and `near-miss-` file.
+    same: Vec<(String, String)>,
+    near_misses: Vec<(String, String)>,
     combine: Vec<Vec<String>>,
 }
 
@@ -117,6 +120,21 @@ fn read_corpus(path: &Path) -> Corpus {
     let src = std::fs::read_to_string(path).unwrap();
     let root = node::parse(&src).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(examples.join("fuzziness").join(&name))
+        .map(|d| d.map(|e| e.unwrap().path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    let scenes = |prefix: &str| -> Vec<(String, String)> {
+        files
+            .iter()
+            .filter_map(|f| {
+                let file = f.file_name()?.to_string_lossy().into_owned();
+                file.starts_with(prefix)
+                    .then(|| (file, std::fs::read_to_string(f).unwrap()))
+            })
+            .collect()
+    };
     let reference_file = root
         .get("reference")
         .and_then(Node::as_str)
@@ -128,11 +146,11 @@ fn read_corpus(path: &Path) -> Corpus {
         .map(|e| e.iter().map(|(_, v)| strings(Some(v))).collect())
         .unwrap_or_default();
     Corpus {
-        name: path.file_stem().unwrap().to_string_lossy().into_owned(),
+        name,
         reference,
         minimum: root.get("minimum").and_then(Node::as_f64).unwrap_or(0.0) as usize,
-        same: strings(root.get("same")),
-        different: strings(root.get("different")),
+        same: scenes("same-"),
+        near_misses: scenes("near-miss-"),
         combine,
     }
 }
@@ -179,22 +197,23 @@ fn paraphrases_mean_the_same_scene() {
         let c = read_corpus(&path);
         let want = meaning(&c.reference);
         let generated = combinations(&c.combine);
-        let scenes: Vec<(String, &String)> = c
+        // Every scene as a whole scene file: the folder's files as they are,
+        // the combined phrasings as prose.
+        let scenes: Vec<(String, String)> = c
             .same
             .iter()
-            .enumerate()
-            .map(|(i, s)| (format!("same[{i}]"), s))
+            .cloned()
             .chain(
                 generated
                     .iter()
                     .enumerate()
-                    .map(|(i, s)| (format!("combined[{i}]"), s)),
+                    .map(|(i, s)| (format!("combined[{i}]"), as_scene(s))),
             )
             .collect();
         let mut understood = 0;
         println!("\n{}: {} scenes", c.name, scenes.len());
-        for (label, prose) in &scenes {
-            let got = meaning(&as_scene(prose));
+        for (label, scene) in &scenes {
+            let got = meaning(scene);
             if got == want {
                 understood += 1;
             } else {
@@ -202,10 +221,10 @@ fn paraphrases_mean_the_same_scene() {
             }
         }
         let mut confused = 0;
-        for (i, prose) in c.different.iter().enumerate() {
-            if meaning(&as_scene(prose)) == want {
+        for (file, scene) in &c.near_misses {
+            if meaning(scene) == want {
                 confused += 1;
-                println!("  different[{i}]: read as the same scene");
+                println!("  {file}: read as the same scene");
             }
         }
         println!(

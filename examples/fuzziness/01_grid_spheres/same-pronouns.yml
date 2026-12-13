@@ -1,0 +1,11 @@
+# Example 01 (grid of spheres) in other words: Pronouns. Must mean exactly the same scene.
+scene: |
+  Make a grid of spheres. It is 5 by 5 and sits on a white floor, centered at
+  the origin. They are 0.4 meters across and 1 meter apart. They alternate red
+  and blue like a checkerboard. The one in the center is gold and twice as
+  large. Next, add a glass cube. It is 1 meter on a side and sits at
+  (3, 0.5, 0). Finally, put the camera at (0, 4, 8). It looks at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

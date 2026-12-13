@@ -1,0 +1,12 @@
+# Example 01 (grid of spheres) in other words: Radius instead of diameter, centimeters, other coordinate forms. Must mean exactly the same scene.
+scene: |
+  On a white floor, a grid of spheres five wide and five deep, each with a
+  radius of 20 cm and 100 cm between neighbors, centered at x 0, z 0. They
+  alternate red and blue in a checkerboard pattern. The sphere in the third
+  row and third column is gold and has double the radius. A glass cube of
+  side 1 m is centered at x 3, y 0.5, z 0. The camera is at x 0, y 4, z 8
+  and looks at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

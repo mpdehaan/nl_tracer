@@ -13,7 +13,7 @@ DRAFT := --width 320 --height 180 --spp 16
 # The scene `make quality` renders to judge render quality; it grows more demanding over time.
 QUALITY_SCENE := examples/27_neon_open_sign_structured.yml
 
-.PHONY: help build clean render draft explain wishlist examples drafts quality
+.PHONY: help build clean render draft explain wishlist examples drafts quality fuzziness
 
 help:  ## list the targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -42,7 +42,10 @@ wishlist: build  ## what to build next, from every example (or the files in SCEN
 	$(TRACER) wishlist $(or $(SCENES),examples/*.yml)
 
 examples: build  ## render every working example into out/, skipping those in examples/exclude.txt; OPTIONS= such as --spp 64
-	sh development/scripts/render_examples.sh $(OPTIONS)
+	sh development/scripts/render_examples.sh examples $(OPTIONS)
+
+fuzziness: build  ## render every variation in examples/fuzziness/<example>/ into out/fuzziness/<example>/; OPTIONS= such as --spp 64
+	sh development/scripts/render_examples.sh fuzziness $(OPTIONS)
 
 drafts: build  ## draft-render every example into out/draft/; fails if any example fails to load
 	@mkdir -p out/draft

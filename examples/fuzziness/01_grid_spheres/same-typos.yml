@@ -1,0 +1,11 @@
+# Example 01 (grid of spheres) in other words: Typos. Must mean exactly the same scene.
+scene: |
+  A 5 by 5 grid of spheers, each 0.4 meters accross, spaced 1 meter apart,
+  centred at the origin and resting on a white flor. The spheres alternate
+  red and blue like a checkerbord. The sphere at row 3, column 3 is gold and
+  twice as large. A glass cube 1 meter on a side sits at (3, 0.5, 0). The
+  camera is at (0, 4, 8) looking at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

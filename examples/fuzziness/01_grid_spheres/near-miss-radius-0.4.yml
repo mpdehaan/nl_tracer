@@ -1,0 +1,11 @@
+# Example 01 (grid of spheres), one detail changed: Radius 0.4 instead of diameter. Must not read as the same scene.
+scene: |
+  A 5 by 5 grid of spheres, each with a radius of 0.4 meters, spaced 1 meter
+  apart, centered at the origin and resting on a white floor. The spheres
+  alternate red and blue like a checkerboard. The sphere at row 3, column 3
+  is gold and twice as large. A glass cube 1 meter on a side sits at
+  (3, 0.5, 0). The camera is at (0, 4, 8) looking at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

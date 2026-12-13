@@ -1,0 +1,11 @@
+# Example 01 (grid of spheres) in other words: First person, conversational. Must mean exactly the same scene.
+scene: |
+  I'd like a white floor with spheres on it in a 5 by 5 grid, centered on
+  the origin. Make them 0.4 meters across and put them a meter apart. Can
+  they alternate red and blue, like a checkerboard? The middle one should be
+  gold and twice as large. I also want a glass cube, a meter on each side,
+  at (3, 0.5, 0). Let's view it from (0, 4, 8), looking at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

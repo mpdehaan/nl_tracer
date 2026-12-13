@@ -10,6 +10,7 @@ use crate::rng::Rng;
 use crate::scene::Scene;
 use crate::spectrum::{ColorPipeline, LAMBDA_MIN, LAMBDA_RANGE, cie_xyz};
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Debug)]
 pub struct RenderSettings {
@@ -49,17 +50,25 @@ pub struct Image {
 
 const RAY_EPSILON: f64 = 1e-4;
 
-pub fn render(scene: &Scene, settings: &RenderSettings) -> Image {
+/// Renders `scene`. When `rows_done` is given, it counts the image rows
+/// finished so far, for showing progress.
+pub fn render(scene: &Scene, settings: &RenderSettings, rows_done: Option<&AtomicUsize>) -> Image {
     let (w, h) = (settings.width.max(1), settings.height.max(1));
     let camera = Camera::new(&scene.camera, w as f64 / h as f64);
     let color = ColorPipeline::new();
-    let pixels: Vec<Vec3> = (0..h)
+    let rows: Vec<Vec<Vec3>> = (0..h)
         .into_par_iter()
-        .flat_map_iter(|y| {
-            let (camera, color) = (&camera, &color);
-            (0..w).map(move |x| render_pixel(scene, camera, color, settings, x, y))
+        .map(|y| {
+            let row = (0..w)
+                .map(|x| render_pixel(scene, &camera, &color, settings, x, y))
+                .collect();
+            if let Some(done) = rows_done {
+                done.fetch_add(1, Ordering::Relaxed);
+            }
+            row
         })
         .collect();
+    let pixels = rows.concat();
     let pixels = if settings.denoise {
         let guides = guides(scene, &camera, settings);
         crate::denoise::denoise(&pixels, w, h, &guides)
@@ -527,7 +536,7 @@ mod tests {
             samples_per_pixel: 64,
             ..Default::default()
         };
-        let img = render(&furnace(), &settings);
+        let img = render(&furnace(), &settings, None);
         let mean = img.pixels.iter().fold(Vec3::ZERO, |s, &p| s + p) / img.pixels.len() as f64;
         assert!((mean - Vec3::splat(1.0)).length() < 0.03, "{mean:?}");
     }
@@ -664,8 +673,8 @@ mod tests {
             samples_per_pixel: 4,
             ..Default::default()
         };
-        let a = render(&furnace(), &settings);
-        let b = render(&furnace(), &settings);
+        let a = render(&furnace(), &settings, None);
+        let b = render(&furnace(), &settings, None);
         assert_eq!(a.pixels, b.pixels);
         let c = render(
             &furnace(),
@@ -673,6 +682,7 @@ mod tests {
                 seed: 2,
                 ..settings
             },
+            None,
         );
         assert_ne!(a.pixels, c.pixels);
     }

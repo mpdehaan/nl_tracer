@@ -1,5 +1,7 @@
 //! `tracer`: command-line entry point.
 
+mod progress;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -223,8 +225,17 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     }
 
+    let source = file
+        .as_ref()
+        .map_or(name.clone(), |p| p.display().to_string());
+    eprintln!(
+        "rendering {source} ({}x{}, {} spp)",
+        settings.width, settings.height, settings.samples_per_pixel
+    );
     let start = Instant::now();
-    let image = render(&scene, &settings);
+    let image = progress::with_bar(settings.height as usize, |rows| {
+        render(&scene, &settings, Some(rows))
+    });
     output::write_png(&image, &out, exposure)
         .map_err(|e| format!("writing {}: {e}", out.display()))?;
     println!(

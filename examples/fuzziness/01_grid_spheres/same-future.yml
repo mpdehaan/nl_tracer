@@ -1,0 +1,12 @@
+# Example 01 (grid of spheres) in other words: Future tense. Must mean exactly the same scene.
+scene: |
+  There will be a 5 by 5 grid of spheres resting on a white floor, centered
+  at the origin. Each sphere will be 0.4 meters across, and they will be
+  spaced 1 meter apart. The spheres will alternate red and blue like a
+  checkerboard, except the center one, which will be gold and twice as large.
+  A glass cube 1 meter on a side will sit at (3, 0.5, 0). The camera will be
+  at (0, 4, 8), looking at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

@@ -1,0 +1,16 @@
+# Example 01 (grid of spheres) in other words: Wordy. Must mean exactly the same scene.
+scene: |
+  Imagine a large white floor. On it there is a neat square grid made up of
+  twenty-five spheres, arranged in five rows and five columns, with exactly
+  one meter between the centers of neighboring spheres. Each sphere measures
+  about forty centimeters across, and the whole grid is centered on the
+  origin. The colors of the spheres alternate between red and blue, just like
+  the squares on a checkerboard. The one right in the middle of the grid is
+  different: it is made of gold, and it is twice the size of the others. Off
+  to the side, a cube of clear glass, one meter on each side, has been placed
+  so that its center is at (3, 0.5, 0). We are looking at the origin from a
+  camera positioned at (0, 4, 8).
+render:
+  width: 1280
+  height: 720
+  seed: 1

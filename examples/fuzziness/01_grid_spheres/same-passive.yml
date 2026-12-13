@@ -1,0 +1,12 @@
+# Example 01 (grid of spheres) in other words: Passive voice. Must mean exactly the same scene.
+scene: |
+  Twenty-five spheres are arranged in a 5 by 5 grid on a white floor,
+  centered at the origin. They are spaced 1 meter apart and are 0.4 meters
+  across. The spheres are colored red and blue in a checkerboard pattern. The
+  center sphere is made of gold and is scaled to twice its size. A glass cube
+  measuring 1 meter on a side is placed at (3, 0.5, 0). The camera is
+  positioned at (0, 4, 8) and is pointed at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1

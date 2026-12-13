@@ -1,0 +1,12 @@
+# Example 01 (grid of spheres) in other words: Notes, one per line, no full sentences. Must mean exactly the same scene.
+scene: |
+  - floor: white
+  - spheres: 5 by 5 grid, 0.4 m across, 1 m apart, centered at the origin
+  - colors: red and blue, checkerboard
+  - center sphere: gold, twice as large
+  - glass cube: 1 m, at (3, 0.5, 0)
+  - camera: at (0, 4, 8), looking at the origin
+render:
+  width: 1280
+  height: 720
+  seed: 1

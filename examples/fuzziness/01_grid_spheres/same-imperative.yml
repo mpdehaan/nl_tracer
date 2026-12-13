@@ -1,0 +1,11 @@
+# Example 01 (grid of spheres) in other words: Imperative. Must mean exactly the same scene.
+scene: |
+  Put a 5 by 5 grid of spheres on a white floor, centered at the origin. Make
+  each sphere 0.4 meters wide and space them 1 meter apart. Color them
+  alternately red and blue, like a checkerboard. Make the sphere at row 3,
+  column 3 gold and twice as big. Place a 1 meter glass cube at (3, 0.5, 0).
+  Put the camera at (0, 4, 8) and aim it at the origin.
+render:
+  width: 1280
+  height: 720
+  seed: 1
