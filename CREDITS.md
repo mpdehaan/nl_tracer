@@ -161,6 +161,22 @@ By the research agent for `docs/research/color-light-materials.md`:
 - Serrano et al., "An Intuitive Control Space for Material Appearance", 2016 (arXiv 1806.04950)
 - Cimpoi et al., "Describing Textures in the Wild", CVPR 2014 (the 47 words; images study-only)
 
+By the research agent for `docs/research/ontology.md`:
+
+- Global WordNet relation documentation (gwadoc); Open English WordNet repository (CC BY 4.0)
+- ConceptNet licensing and relations pages (CC BY-SA 4.0; ideas only)
+- Wikipedia: "Cyc", "Upper ontology", "Basic Formal Ontology", "Frame (artificial intelligence)", "Default logic", "Multiple inheritance", "Generative lexicon", "L-system", "CityEngine"
+- SUMO repository README
+- schema.org terms and ProductModel (CC BY-SA 3.0; ideas only)
+- Wikidata membership properties and licensing (CC0)
+- Chang et al., "ShapeNet", arXiv 1512.03012, and its terms of use (data non-commercial; not used)
+- Mo et al., "PartNet", arXiv 1812.02713 (pages 1–6)
+- Jones et al., "ShapeAssembly", arXiv 2009.08026 (pages 1–6)
+- Chang et al., "SceneSeer", arXiv 1703.00050
+- Visual Genome home page
+- Cataclysm: DDA, JSON inheritance documentation (documentation only)
+- Infinigen README (BSD-3-Clause)
+
 ### Cited from prior knowledge, not re-read
 
 The [P] sources in `docs/research/concepts.md` (frames, prototypes, image
@@ -172,7 +188,9 @@ Bierwisch and Lang 1989; Lang 1990, 2001; Dirven and Taylor 1988; Vandeloise;
 Hermann and Deutsch 1976; Kennedy 2007; Barner and Snedeker 2008; Quirk et al.
 1985; Biederman 1987; Miller and Johnson-Laird 1976; Bhushan, Rao and Lohse
 1997; Bagherinezhad et al. 2016; Pellacini et al. 2000; Tamura et al. 1978;
-Burley 2012; Wills et al. 2009.
+Burley 2012; Wills et al. 2009. From the ontology research: Rosch et al.
+1976; Minsky 1974; Reiter 1980; Touretzky; Pustejovsky 1995; Gibson; Müller et
+al. 2006; Stiny; Prusinkiewicz and Lindenmayer 1990; ImageNet; DOLCE.
 
 Every paper in section 2 not listed above. The methods are standard and were
 implemented from their well-known formulations.
