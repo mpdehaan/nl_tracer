@@ -1,0 +1,9 @@
+# A blind description of examples/32_block_table.yml, written by the
+# project owner, intentionally a bit loose. Sealed: not read or scored
+# until the end of a step.
+scene: |
+  this is a table, where the top is brown and rectanglular with a wood texture.  The four legs are black.  About 1/3 of the way over in the middle is an orange ball, that looks metallic and reflective and casts a shadow.   There is also a white cube on the other side, also casting a shadow.   THe cube is more centered than the ball.
+
+  There is an an orange ball and a white cube on a table, about 2 units apart, each sitting about 1 unit from the of the table left to right, and mostly centered on the other axis.  The legs of the table are black cylinders.
+
+  Black cylinders come off the floor supporting a brown rectangle, whose length is about 1.5x the height of the cylinder, and about as wide as the cylinder.    About 0.5 units from the left edge there is an orange metalic ball and about the same distance from the right edge there is a white matte sphere that looks matte in color.  The sphere is about 25 percent taller than the cube, and the square is about twice as wide as the table legs.  I would guess that the table legs are maybe 5-10% as wide as they are tall.  The table has a brown wood texture.
