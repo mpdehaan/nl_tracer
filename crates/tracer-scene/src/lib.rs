@@ -7,7 +7,9 @@
 pub mod appearance;
 pub mod build;
 pub mod color;
+pub mod dictionary;
 pub mod font;
+pub mod lexicon;
 pub mod load;
 pub mod node;
 pub mod phrase;

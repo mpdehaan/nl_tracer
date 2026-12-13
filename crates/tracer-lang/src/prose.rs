@@ -24,12 +24,12 @@ use size::Extent;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 use tracer_scene::Understanding;
+use tracer_scene::color;
 use tracer_scene::load::TYPICAL_SIZE;
 use tracer_scene::phrase::{self, ShapeWord};
 use tracer_scene::relation::{Beside, Side};
 use tracer_scene::report::{Kind, Report};
 use tracer_scene::scene_file::{At, Camera, CellChange as CellKeys, Grid, Look, Object, Size};
-use tracer_scene::{color, units};
 use words::Token;
 
 /// The grid guessed when no count is given (an odd count, so it has a middle).
@@ -311,7 +311,7 @@ struct Reader<'r> {
 
 /// Reads the prose `text` found at `at` (such as `scene`).
 pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) -> Reading {
-    let (sentences, corrections) = words::sentences(text, &is_known, &is_word);
+    let (sentences, corrections) = words::sentences(text, &is_word);
     for (written, read_as) in corrections {
         r.push(
             Kind::Warning,
@@ -343,17 +343,10 @@ fn vocabulary() -> impl Iterator<Item = &'static str> {
     let tables = [
         NOISE, CAMERA, GROUP, MEMBERS, MIDDLE, IT, THEY, GENERIC, ORDINAL,
     ];
-    phrase::VOCABULARY
-        .iter()
-        .copied()
-        .chain(color::names())
+    phrase::words()
         .chain(tables.into_iter().flatten().copied())
         .chain(patterns::words())
 }
-
-/// The stems of every word tracer's prose reading knows.
-static KNOWN_STEMS: LazyLock<HashSet<String>> =
-    LazyLock::new(|| vocabulary().map(words::stem).collect());
 
 /// Every word tracer's prose reading knows, as written and with the plain
 /// endings people add ("space", "spaced", "spaces", "spacing"): what a typo
@@ -378,14 +371,6 @@ static KNOWN_FORMS: LazyLock<HashSet<String>> = LazyLock::new(|| {
 /// Whether `w` is a word of the vocabulary as written (see `KNOWN_FORMS`).
 fn is_word(w: &str) -> bool {
     KNOWN_FORMS.contains(w)
-}
-
-/// Whether a word is in tracer's vocabulary, in any form ("spaced", "looks").
-fn is_known(w: &str) -> bool {
-    KNOWN_STEMS.contains(&words::stem(w))
-        || units::number_word(w).is_some()
-        || units::ordinal_word(w).is_some()
-        || units::parse_length_str(&format!("1 {w}")).is_ok()
 }
 
 /// A word that says how something looks: a color, material, finish or size.

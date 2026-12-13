@@ -37,6 +37,15 @@ rayon-core, rustversion, saphyr-parser, scopeguard, simdutf8, syn, thiserror
 foldhash, zlib-rs: Zlib. encoding_rs: (Apache-2.0 OR MIT) AND BSD-3-Clause.
 unicode-ident: (MIT OR Apache-2.0) AND Unicode-3.0.
 
+**Bundled data.** Open English WordNet, 2026 edition (CC BY 4.0;
+https://github.com/globalwordnet/english-wordnet; McCrae, Rademaker, Bond,
+Rudnicka and Fellbaum, "English WordNet 2019 – An Open-Source WordNet for
+English", GWC 2019), in `crates/tracer-scene/data/wordnet/`: the release file
+as downloaded, and `index.txt` derived from it by
+`development/scripts/wordnet_index.py` (words, parts of speech, noun classes,
+each noun sense's first hypernym). Read by `crates/tracer-scene/src/dictionary.rs`
+to tell English from typos, nouns for physical things, and broader kinds.
+
 ## 2. Algorithms and math used
 
 | Where | Method | Source |

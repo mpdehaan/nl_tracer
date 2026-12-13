@@ -8,6 +8,7 @@
 
 use crate::appearance::{self, Appearance, Surface};
 use crate::color::{self, Rgb};
+use crate::lexicon;
 use crate::node::Node;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,232 +115,102 @@ pub fn is_filler(w: &str) -> bool {
     FILLER.contains(&w)
 }
 
-/// Every single word the phrase reader knows (besides colors), for closest match.
-/// A test checks that each one is actually recognized.
-pub const VOCABULARY: &[&str] = &[
-    // shapes
-    "sphere",
-    "spheres",
-    "ball",
-    "balls",
-    "orb",
-    "orbs",
-    "globe",
-    "box",
-    "boxes",
-    "block",
-    "blocks",
-    "slab",
-    "crate",
-    "cube",
-    "cubes",
-    "prism",
-    "prisms",
-    "ground",
-    "floor",
-    "plane",
-    "cylinder",
-    "cylinders",
-    "column",
-    "pillar",
-    "rod",
-    "tube",
-    "cone",
-    "cones",
-    "torus",
-    "toruses",
-    "tori",
-    "donut",
-    "doughnut",
-    "ring",
-    "capsule",
-    "pill",
-    "disc",
-    "disk",
-    "circle",
-    "pyramid",
-    "pyramids",
-    "tetrahedron",
-    "octahedron",
-    "dodecahedron",
-    "icosahedron",
-    "hypercube",
-    "tesseract",
-    // sizes and construction
-    "tiny",
-    "small",
-    "little",
-    "medium",
-    "large",
-    "big",
-    "huge",
-    "giant",
-    "enormous",
-    "rounded",
-    "solid",
-    "hollow",
-    "wireframe",
-    "outline",
-    "skeletal",
-    "tilted",
-    // optical materials
-    "glass",
-    "crown",
-    "bk7",
-    "flint",
-    "silica",
-    "quartz",
-    "sapphire",
-    "diamond",
-    "zirconia",
-    "acrylic",
-    "plexiglass",
-    "lucite",
-    "polycarbonate",
-    "water",
-    "ice",
-    "crystal",
-    "prismatic",
-    "clear",
-    "transparent",
-    // metals
-    "metal",
-    "metallic",
-    "steel",
-    "chrome",
-    "mirror",
-    "mirrored",
-    "silver",
-    "gold",
-    "golden",
-    "copper",
-    "brass",
-    "bronze",
-    "aluminum",
-    "aluminium",
-    "iron",
-    "pewter",
-    // finishes and dielectrics
-    "plastic",
-    "ceramic",
-    "porcelain",
-    "lacquered",
-    "enamel",
-    "glazed",
-    "paint",
-    "painted",
-    "glossy",
-    "shiny",
-    "matte",
-    "flat",
-    "chalky",
-    "clay",
-    "plaster",
-    "paper",
-    "concrete",
-    "stone",
-    "felt",
-    "cloth",
-    "fabric",
-    "rubber",
-    "polished",
-    "satin",
-    "brushed",
-    "dull",
-    "rough",
-    // light
-    "glowing",
-    "glow",
-    "luminous",
-    "emissive",
-    "lit",
-    "light",
-    "lamp",
-    "neon",
-    "sodium",
-    "mercury",
-    "argon",
-    "warm",
-    "candlelit",
-    "candle",
-    "cool",
-    "checker",
-    "checkered",
-    "checkerboard",
-    "brick",
-    "bricks",
-    "wall",
-    "walls",
-    "puddle",
-    "puddles",
-    "rippled",
-    "ripply",
-    "rippling",
-    "ripples",
-    "choppy",
-    "wavy",
-    "windblown",
-    "calm",
-    "still",
-    "glassy",
-    "murky",
-    "muddy",
-    "spotlight",
-    "spotlights",
-    "spot",
-    "floodlight",
-    "floodlights",
-    "flood",
-    "outline",
-    "border",
+/// Shape words and the shape each names.
+const SHAPES: &[(&[&str], ShapeWord)] = &[
+    (
+        &["sphere", "spheres", "ball", "balls", "orb", "orbs", "globe"],
+        ShapeWord::Sphere,
+    ),
+    (
+        &[
+            "box",
+            "boxes",
+            "block",
+            "blocks",
+            "slab",
+            "crate",
+            "rectangle",
+            "rectangles",
+            "step",
+            "steps",
+            "stair",
+            "stairs",
+            "tread",
+            "treads",
+        ],
+        ShapeWord::Box,
+    ),
+    (&["cube", "cubes"], ShapeWord::Cube),
+    (&["prism", "prisms"], ShapeWord::Prism),
+    (&["ground", "floor", "plane"], ShapeWord::Ground),
+    (
+        &["cylinder", "cylinders", "column", "pillar", "rod", "tube"],
+        ShapeWord::Cylinder,
+    ),
+    (&["cone", "cones"], ShapeWord::Cone),
+    (
+        &["torus", "toruses", "tori", "donut", "doughnut", "ring"],
+        ShapeWord::Torus,
+    ),
+    (&["capsule", "pill"], ShapeWord::Capsule),
+    (&["disc", "disk", "circle"], ShapeWord::Disc),
+    (&["pyramid", "pyramids"], ShapeWord::Pyramid),
+    (&["tetrahedron"], ShapeWord::Tetrahedron),
+    (&["octahedron"], ShapeWord::Octahedron),
+    (&["dodecahedron"], ShapeWord::Dodecahedron),
+    (&["icosahedron"], ShapeWord::Icosahedron),
+    (&["hypercube", "tesseract"], ShapeWord::Hypercube),
+    (&["wall", "walls"], ShapeWord::Wall),
+    (&["puddle", "puddles"], ShapeWord::Puddle),
+    (&["spotlight", "spotlights", "spot"], ShapeWord::Spotlight),
+    (
+        &["floodlight", "floodlights", "flood"],
+        ShapeWord::Floodlight,
+    ),
+    (&["outline", "border"], ShapeWord::Outline),
 ];
 
+/// Size words and how much each multiplies a thing's typical size.
+const SIZES: &[(&[&str], f64)] = &[
+    (&["tiny"], 0.25),
+    (&["small", "little"], 0.5),
+    (&["medium"], 1.0),
+    (&["large", "big"], 2.0),
+    (&["huge", "giant", "enormous"], 4.0),
+];
+
+/// Words for how a thing is built.
+const BUILDS: &[(&[&str], BuildWord)] = &[
+    (&["solid"], BuildWord::Solid),
+    (&["hollow"], BuildWord::Hollow),
+    (&["wireframe", "outline", "skeletal"], BuildWord::Wireframe),
+];
+
+/// "a rounded box".
+const ROUNDED: &str = "rounded";
+/// "a tilted cube": tipped a little to one side.
+const TILTED: &str = "tilted";
+/// How far "tilted" tips a thing, in degrees.
+const TILT: f64 = 15.0;
+
+/// The value a word names in a word table.
+fn lookup<T: Copy>(table: &[(&[&str], T)], w: &str) -> Option<T> {
+    table
+        .iter()
+        .find(|(words, _)| words.contains(&w))
+        .map(|(_, v)| *v)
+}
+
 pub fn shape_word(w: &str) -> Option<ShapeWord> {
-    Some(match w {
-        "sphere" | "spheres" | "ball" | "balls" | "orb" | "orbs" | "globe" => ShapeWord::Sphere,
-        "box" | "boxes" | "block" | "blocks" | "slab" | "crate" | "rectangle" | "rectangles"
-        | "step" | "steps" | "stair" | "stairs" | "tread" | "treads" => ShapeWord::Box,
-        "cube" | "cubes" => ShapeWord::Cube,
-        "prism" | "prisms" => ShapeWord::Prism,
-        "ground" | "floor" | "plane" => ShapeWord::Ground,
-        "cylinder" | "cylinders" | "column" | "pillar" | "rod" | "tube" => ShapeWord::Cylinder,
-        "cone" | "cones" => ShapeWord::Cone,
-        "torus" | "toruses" | "tori" | "donut" | "doughnut" | "ring" => ShapeWord::Torus,
-        "capsule" | "pill" => ShapeWord::Capsule,
-        "disc" | "disk" | "circle" => ShapeWord::Disc,
-        "pyramid" | "pyramids" => ShapeWord::Pyramid,
-        "tetrahedron" => ShapeWord::Tetrahedron,
-        "octahedron" => ShapeWord::Octahedron,
-        "dodecahedron" => ShapeWord::Dodecahedron,
-        "icosahedron" => ShapeWord::Icosahedron,
-        "hypercube" | "tesseract" => ShapeWord::Hypercube,
-        "wall" | "walls" => ShapeWord::Wall,
-        "puddle" | "puddles" => ShapeWord::Puddle,
-        "spotlight" | "spotlights" | "spot" => ShapeWord::Spotlight,
-        "floodlight" | "floodlights" | "flood" => ShapeWord::Floodlight,
-        "outline" | "border" => ShapeWord::Outline,
-        _ => return None,
-    })
+    lookup(SHAPES, w)
 }
 
 fn size_word(w: &str) -> Option<f64> {
-    Some(match w {
-        "tiny" => 0.25,
-        "small" | "little" => 0.5,
-        "medium" => 1.0,
-        "large" | "big" => 2.0,
-        "huge" | "giant" | "enormous" => 4.0,
-        _ => return None,
-    })
+    lookup(SIZES, w)
 }
 
 fn build_word(w: &str) -> Option<BuildWord> {
-    Some(match w {
-        "solid" => BuildWord::Solid,
-        "hollow" => BuildWord::Hollow,
-        "wireframe" | "outline" | "skeletal" => BuildWord::Wireframe,
-        _ => return None,
-    })
+    lookup(BUILDS, w)
 }
 
 fn metal(a: &mut Appearance, rgb: Option<Rgb>, name: &str, roughness: Option<f64>) {
@@ -355,6 +226,119 @@ fn metal(a: &mut Appearance, rgb: Option<Rgb>, name: &str, roughness: Option<f64
     }
 }
 
+fn glow(a: &mut Appearance) {
+    a.surface = Some(Surface::Light);
+    a.glow = a.glow.or(Some(4.0));
+}
+
+/// Material and finish words and what each does to an appearance. Optical
+/// materials ("glass", "diamond") come from `appearance::optical`.
+type MaterialWord = (&'static [&'static str], fn(&mut Appearance, &str));
+const MATERIALS: &[MaterialWord] = &[
+    (&["crystal", "prismatic"], |a, _| {
+        a.surface = Some(Surface::Clear);
+        if a.ior.is_none() {
+            a.ior = appearance::optical("flint");
+        }
+    }),
+    (&["clear", "transparent"], |a, _| {
+        a.surface = Some(Surface::Clear)
+    }),
+    (&["metal", "metallic", "steel"], |a, _| {
+        metal(a, None, "", None)
+    }),
+    (&["chrome", "mirror", "mirrored"], |a, _| {
+        metal(a, Some([0.92; 3]), "mirror", Some(0.0))
+    }),
+    (&["silver"], |a, _| {
+        metal(a, Some([0.95, 0.93, 0.88]), "silver", None)
+    }),
+    (&["gold", "golden"], |a, _| {
+        metal(a, Some([1.0, 0.78, 0.34]), "gold", None)
+    }),
+    (&["copper"], |a, _| {
+        metal(a, Some([0.95, 0.64, 0.54]), "copper", None)
+    }),
+    (&["brass"], |a, _| {
+        metal(a, Some([0.91, 0.78, 0.42]), "brass", None)
+    }),
+    (&["bronze"], |a, _| {
+        metal(a, Some([0.80, 0.50, 0.25]), "bronze", Some(0.15))
+    }),
+    (&["aluminum", "aluminium"], |a, _| {
+        metal(a, Some([0.91, 0.92, 0.92]), "aluminum", Some(0.15))
+    }),
+    (&["iron"], |a, _| {
+        metal(a, Some([0.56, 0.57, 0.58]), "iron", Some(0.3))
+    }),
+    (&["pewter"], |a, _| {
+        metal(a, Some([0.62, 0.62, 0.6]), "pewter", Some(0.3))
+    }),
+    (
+        &[
+            "plastic",
+            "ceramic",
+            "porcelain",
+            "lacquered",
+            "enamel",
+            "glazed",
+        ],
+        |a, _| a.surface = Some(Surface::Glossy),
+    ),
+    (&["paint", "painted"], |a, _| {
+        a.surface = Some(Surface::Glossy);
+        a.roughness = a.roughness.or(Some(0.25));
+    }),
+    (&["glossy", "shiny"], |a, _| {
+        if a.surface.is_none() {
+            a.surface = Some(Surface::Glossy);
+        }
+        a.roughness = Some(0.03);
+    }),
+    (
+        &[
+            "matte", "flat", "chalky", "clay", "plaster", "paper", "concrete", "stone", "felt",
+            "cloth", "fabric", "rubber",
+        ],
+        |a, _| a.surface = Some(Surface::Matte),
+    ),
+    (&["polished"], |a, _| a.roughness = Some(0.0)),
+    (&["satin"], |a, _| a.roughness = Some(0.2)),
+    (&["brushed"], |a, _| a.roughness = Some(0.3)),
+    (&["dull"], |a, _| a.roughness = Some(0.4)),
+    (&["rough"], |a, _| a.roughness = Some(0.5)),
+    (
+        &[
+            "glowing", "glow", "luminous", "emissive", "lit", "light", "lamp",
+        ],
+        |a, _| glow(a),
+    ),
+    (&["neon", "sodium", "mercury", "argon"], |a, w| {
+        glow(a);
+        a.gas = Some(match w {
+            "neon" => "neon",
+            "sodium" => "sodium",
+            "mercury" => "mercury",
+            _ => "argon",
+        });
+    }),
+    (&["warm"], |a, _| a.kelvin = Some(2700.0)),
+    (&["candlelit", "candle"], |a, _| a.kelvin = Some(1850.0)),
+    (&["cool"], |a, _| a.kelvin = Some(6500.0)),
+    (&["checker", "checkered", "checkerboard"], |a, _| {
+        a.checker = true
+    }),
+    (&["brick", "bricks"], |a, _| a.brick = true),
+    (&["rippled", "ripply", "rippling", "ripples"], |a, _| {
+        a.ripples = Some(appearance::RIPPLE_SLIGHT)
+    }),
+    (&["choppy", "wavy", "windblown"], |a, _| {
+        a.ripples = Some(appearance::RIPPLE_CHOPPY)
+    }),
+    (&["calm", "still", "glassy"], |a, _| a.ripples = Some(0.0)),
+    (&["murky", "muddy"], |a, _| a.murk = Some(8.0)),
+];
+
 /// Applies one material or finish word. Returns false if the word isn't known.
 fn material_word(w: &str, a: &mut Appearance) -> bool {
     if let Some(optical) = appearance::optical(w) {
@@ -365,100 +349,26 @@ fn material_word(w: &str, a: &mut Appearance) -> bool {
         a.surface = Some(Surface::Clear);
         return true;
     }
-    match w {
-        "crystal" | "prismatic" => {
-            a.surface = Some(Surface::Clear);
-            if a.ior.is_none() {
-                a.ior = appearance::optical("flint");
-            }
+    match MATERIALS.iter().find(|(words, _)| words.contains(&w)) {
+        Some((_, apply)) => {
+            apply(a, w);
+            true
         }
-        "clear" | "transparent" => a.surface = Some(Surface::Clear),
-        "metal" | "metallic" | "steel" => metal(a, None, "", None),
-        "chrome" | "mirror" | "mirrored" => metal(a, Some([0.92; 3]), "mirror", Some(0.0)),
-        "silver" => metal(a, Some([0.95, 0.93, 0.88]), "silver", None),
-        "gold" | "golden" => metal(a, Some([1.0, 0.78, 0.34]), "gold", None),
-        "copper" => metal(a, Some([0.95, 0.64, 0.54]), "copper", None),
-        "brass" => metal(a, Some([0.91, 0.78, 0.42]), "brass", None),
-        "bronze" => metal(a, Some([0.80, 0.50, 0.25]), "bronze", Some(0.15)),
-        "aluminum" | "aluminium" => metal(a, Some([0.91, 0.92, 0.92]), "aluminum", Some(0.15)),
-        "iron" => metal(a, Some([0.56, 0.57, 0.58]), "iron", Some(0.3)),
-        "pewter" => metal(a, Some([0.62, 0.62, 0.6]), "pewter", Some(0.3)),
-        "plastic" | "ceramic" | "porcelain" | "lacquered" | "enamel" | "glazed" => {
-            a.surface = Some(Surface::Glossy)
-        }
-        "paint" | "painted" => {
-            a.surface = Some(Surface::Glossy);
-            a.roughness = a.roughness.or(Some(0.25));
-        }
-        "glossy" | "shiny" => {
-            if a.surface.is_none() {
-                a.surface = Some(Surface::Glossy);
-            }
-            a.roughness = Some(0.03);
-        }
-        "matte" | "flat" | "chalky" | "clay" | "plaster" | "paper" | "concrete" | "stone"
-        | "felt" | "cloth" | "fabric" | "rubber" => a.surface = Some(Surface::Matte),
-        "polished" => a.roughness = Some(0.0),
-        "satin" => a.roughness = Some(0.2),
-        "brushed" => a.roughness = Some(0.3),
-        "dull" => a.roughness = Some(0.4),
-        "rough" => a.roughness = Some(0.5),
-        "glowing" | "glow" | "luminous" | "emissive" | "lit" | "light" | "lamp" => {
-            a.surface = Some(Surface::Light);
-            a.glow = a.glow.or(Some(4.0));
-        }
-        "neon" | "sodium" | "mercury" | "argon" => {
-            a.surface = Some(Surface::Light);
-            a.glow = a.glow.or(Some(4.0));
-            a.gas = Some(match w {
-                "neon" => "neon",
-                "sodium" => "sodium",
-                "mercury" => "mercury",
-                _ => "argon",
-            });
-        }
-        "warm" => a.kelvin = Some(2700.0),
-        "candlelit" | "candle" => a.kelvin = Some(1850.0),
-        "cool" => a.kelvin = Some(6500.0),
-        "checker" | "checkered" | "checkerboard" => a.checker = true,
-        "brick" | "bricks" => a.brick = true,
-        "rippled" | "ripply" | "rippling" | "ripples" | "rippled," => {
-            a.ripples = Some(appearance::RIPPLE_SLIGHT)
-        }
-        "choppy" | "wavy" | "windblown" => a.ripples = Some(appearance::RIPPLE_CHOPPY),
-        "calm" | "still" | "glassy" => a.ripples = Some(0.0),
-        "murky" | "muddy" => a.murk = Some(8.0),
-        _ => return false,
+        None => false,
     }
-    true
 }
 
-/// Edit distance (insertions, deletions, substitutions, adjacent swaps).
-pub fn edit_distance(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in d.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for (j, cell) in d[0].iter_mut().enumerate() {
-        *cell = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            d[i][j] = (d[i - 1][j] + 1)
-                .min(d[i][j - 1] + 1)
-                .min(d[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
-            }
-        }
-    }
-    d[a.len()][b.len()]
-}
-
-fn all_known_words() -> impl Iterator<Item = &'static str> {
-    VOCABULARY.iter().copied().chain(color::names())
+/// Every single word the phrase reader knows, colors included.
+pub fn words() -> impl Iterator<Item = &'static str> {
+    SHAPES
+        .iter()
+        .flat_map(|(w, _)| w.iter().copied())
+        .chain(SIZES.iter().flat_map(|(w, _)| w.iter().copied()))
+        .chain(BUILDS.iter().flat_map(|(w, _)| w.iter().copied()))
+        .chain(MATERIALS.iter().flat_map(|(w, _)| w.iter().copied()))
+        .chain(appearance::optical_names())
+        .chain([ROUNDED, TILTED])
+        .chain(color::names())
 }
 
 /// Known words closest to `word`, nearest first (at most 3, within 2 edits).
@@ -466,8 +376,8 @@ pub fn suggestions(word: &str) -> Vec<&'static str> {
     if word.len() < 3 {
         return Vec::new();
     }
-    let mut scored: Vec<(usize, &'static str)> = all_known_words()
-        .map(|k| (edit_distance(word, k), k))
+    let mut scored: Vec<(usize, &'static str)> = words()
+        .map(|k| (lexicon::edit_distance(word, k), k))
         .filter(|&(d, k)| d <= 2 && d < k.len().min(word.len()) / 2 + 1)
         .collect();
     scored.sort();
@@ -479,21 +389,6 @@ pub fn suggestions(word: &str) -> Vec<&'static str> {
         .take(3)
         .map(|(_, k)| k)
         .collect()
-}
-
-/// A typo correction: exactly one known word one edit away, and long enough
-/// that it's unlikely to be a different word.
-fn correction(word: &str) -> Option<&'static str> {
-    if word.len() < 5 {
-        return None;
-    }
-    let close: Vec<&'static str> = all_known_words()
-        .filter(|k| edit_distance(word, k) == 1)
-        .collect();
-    match close.as_slice() {
-        [only] => Some(only),
-        _ => None,
-    }
 }
 
 /// Multi-word phrases, recognized before single words.
@@ -569,12 +464,12 @@ fn apply(w: &str, p: &mut Phrase) -> bool {
         p.shape = Some(s);
     } else if let Some(k) = size_word(w) {
         p.scale = Some(k);
-    } else if w == "rounded" {
+    } else if w == ROUNDED {
         p.rounded = true;
     } else if let Some(b) = build_word(w) {
         p.build = Some(b);
-    } else if w == "tilted" {
-        p.orientation = Some((0.0, 0.0, 15.0));
+    } else if w == TILTED {
+        p.orientation = Some((0.0, 0.0, TILT));
     } else if is_filler(w) || material_word(w, &mut p.appearance) {
         // Understood. Material words come before colors so "gold" means the metal.
     } else if let Some(c) = color::named(w) {
@@ -601,12 +496,12 @@ pub fn read_with(text: &str, defs: &Definitions) -> Phrase {
         .collect();
     let lower = definitions(&lower, defs, &mut p);
     let lower = multiword(&lower, &mut p);
-    let words: Vec<&str> = lower.split_whitespace().collect();
+    let written: Vec<&str> = lower.split_whitespace().collect();
     let mut i = 0;
-    while i < words.len() {
-        let w = words[i];
+    while i < written.len() {
+        let w = written[i];
         // Shade modifier + color: "light blue". A lone "light" is a light source.
-        if let Some(next) = words.get(i + 1)
+        if let Some(next) = written.get(i + 1)
             && let Some(c) = color::named(next).and_then(|c| color::modify(w, c))
         {
             p.appearance.color = Some(c);
@@ -615,10 +510,10 @@ pub fn read_with(text: &str, defs: &Definitions) -> Phrase {
             continue;
         }
         if !apply(w, &mut p) {
-            match correction(w) {
+            match lexicon::correction(w, &|k| words().any(|known| known == k)) {
                 Some(fixed) => {
-                    apply(fixed, &mut p);
-                    p.corrected.push((w.to_string(), fixed.to_string()));
+                    apply(&fixed, &mut p);
+                    p.corrected.push((w.to_string(), fixed));
                 }
                 None => p.unknown.push(w.to_string()),
             }
@@ -633,13 +528,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vocabulary_is_all_recognized() {
-        for w in VOCABULARY {
+    fn every_listed_word_is_recognized() {
+        for w in words().filter(|w| !w.contains(' ')) {
             let mut p = Phrase::default();
-            assert!(
-                apply(w, &mut p),
-                "'{w}' is in VOCABULARY but not recognized"
-            );
+            assert!(apply(w, &mut p), "'{w}' is listed but not recognized");
         }
     }
 

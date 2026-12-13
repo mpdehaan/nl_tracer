@@ -1039,7 +1039,7 @@ mod tests {
     use crate::prose::words::sentences;
 
     fn facts(text: &str) -> Vec<Fact> {
-        let (s, _) = sentences(text, &|_| true, &|_| true);
+        let (s, _) = sentences(text, &|_| true);
         let tokens = &s[0].tokens;
         let mut used = vec![false; tokens.len()];
         find(tokens, &mut used)

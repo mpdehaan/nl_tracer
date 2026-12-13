@@ -124,7 +124,7 @@ fn unknown_word(word: &str, candidates: &[&str]) -> String {
     } else {
         let mut v: Vec<(usize, &str)> = candidates
             .iter()
-            .map(|c| (phrase::edit_distance(word, c), *c))
+            .map(|c| (crate::lexicon::edit_distance(word, c), *c))
             .filter(|&(d, c)| d <= 2 && d < c.len().min(word.len()) / 2 + 1)
             .collect();
         v.sort();

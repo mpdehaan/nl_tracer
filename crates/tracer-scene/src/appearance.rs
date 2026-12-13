@@ -40,23 +40,38 @@ pub struct Appearance {
 pub const RIPPLE_SLIGHT: f64 = 0.012;
 pub const RIPPLE_CHOPPY: f64 = 0.06;
 
-/// Optical materials: refractive index at 587.6 nm and Abbe number.
+/// Optical materials: their words, refractive index at 587.6 nm, Abbe
+/// number and label.
+const OPTICAL: &[(&[&str], f64, f64, &str)] = &[
+    (&["glass", "crown"], 1.5168, 64.17, "crown glass"),
+    (&["flint"], 1.7847, 25.68, "flint glass"),
+    (&["silica", "fused silica"], 1.4585, 67.8, "fused silica"),
+    (&["quartz"], 1.5443, 70.0, "quartz"),
+    (&["sapphire"], 1.768, 72.2, "sapphire"),
+    (&["diamond"], 2.417, 55.3, "diamond"),
+    (
+        &["zirconia", "cubic zirconia"],
+        2.15,
+        33.0,
+        "cubic zirconia",
+    ),
+    (&["acrylic"], 1.491, 57.2, "acrylic"),
+    (&["polycarbonate"], 1.586, 30.0, "polycarbonate"),
+    (&["water"], 1.333, 55.7, "water"),
+    (&["ice"], 1.309, 56.0, "ice"),
+];
+
+/// An optical material by name: its index of refraction and label.
 pub fn optical(name: &str) -> Option<(Ior, &'static str)> {
-    let (n, v, label) = match name {
-        "glass" | "crown" | "bk7" => (1.5168, 64.17, "crown glass"),
-        "flint" => (1.7847, 25.68, "flint glass"),
-        "silica" | "fused silica" => (1.4585, 67.8, "fused silica"),
-        "quartz" => (1.5443, 70.0, "quartz"),
-        "sapphire" => (1.768, 72.2, "sapphire"),
-        "diamond" => (2.417, 55.3, "diamond"),
-        "zirconia" | "cubic zirconia" => (2.15, 33.0, "cubic zirconia"),
-        "acrylic" | "plexiglass" | "lucite" => (1.491, 57.2, "acrylic"),
-        "polycarbonate" => (1.586, 30.0, "polycarbonate"),
-        "water" => (1.333, 55.7, "water"),
-        "ice" => (1.309, 56.0, "ice"),
-        _ => return None,
-    };
-    Some((Ior::from_abbe(n, v), label))
+    OPTICAL
+        .iter()
+        .find(|(words, ..)| words.contains(&name))
+        .map(|&(_, n, v, label)| (Ior::from_abbe(n, v), label))
+}
+
+/// Every word naming an optical material.
+pub fn optical_names() -> impl Iterator<Item = &'static str> {
+    OPTICAL.iter().flat_map(|(words, ..)| words.iter().copied())
 }
 
 const DEFAULT_ALBEDO: f64 = 0.7;

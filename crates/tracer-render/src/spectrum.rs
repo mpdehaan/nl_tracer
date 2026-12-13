@@ -373,9 +373,9 @@ mod tests {
         }
         assert!((Ior::GLASS.at(587.6) - 1.517).abs() < 0.005);
         // BK7: n_d 1.5168, Abbe 64.17.
-        let bk7 = Ior::from_abbe(1.5168, 64.17);
-        assert!((bk7.at(587.6) - 1.5168).abs() < 1e-4);
-        let spread = bk7.at(486.1) - bk7.at(656.3);
+        let crown = Ior::from_abbe(1.5168, 64.17);
+        assert!((crown.at(587.6) - 1.5168).abs() < 1e-4);
+        let spread = crown.at(486.1) - crown.at(656.3);
         assert!((spread - 0.5168 / 64.17).abs() < 1e-6);
     }
 }
