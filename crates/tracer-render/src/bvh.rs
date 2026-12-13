@@ -39,7 +39,7 @@ impl Bvh {
     pub fn build(prims: &[Primitive]) -> Self {
         let bounds: Vec<Aabb> = prims
             .iter()
-            .map(|p| p.shape.bounds().expect("BVH primitive must be bounded"))
+            .map(|p| p.bounds().expect("BVH primitive must be bounded"))
             .collect();
         let centroids: Vec<Vec3> = bounds.iter().map(Aabb::centroid).collect();
         let mut bvh = Bvh {
@@ -143,12 +143,15 @@ mod tests {
     fn matches_linear_scan() {
         let mut rng = Rng::new(3, 3);
         let prims: Vec<Primitive> = (0..300)
-            .map(|i| Primitive {
-                shape: Shape::Sphere {
-                    center: (Vec3::new(rng.f64(), rng.f64(), rng.f64()) - Vec3::splat(0.5)) * 20.0,
-                    radius: 0.1 + rng.f64(),
-                },
-                material: i,
+            .map(|i| {
+                Primitive::new(
+                    Shape::Sphere {
+                        center: (Vec3::new(rng.f64(), rng.f64(), rng.f64()) - Vec3::splat(0.5))
+                            * 20.0,
+                        radius: 0.1 + rng.f64(),
+                    },
+                    i,
+                )
             })
             .collect();
         let bvh = Bvh::build(&prims);

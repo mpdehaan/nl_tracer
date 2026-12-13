@@ -63,6 +63,10 @@ pub fn named(name: &str) -> Option<Rgb> {
         .map(|&(_, v)| from_hex(v))
 }
 
+pub fn names() -> impl Iterator<Item = &'static str> {
+    NAMED.iter().map(|(n, _)| *n)
+}
+
 pub fn is_color_word(w: &str) -> bool {
     named(w).is_some()
 }

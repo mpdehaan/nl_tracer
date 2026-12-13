@@ -11,7 +11,9 @@ pub mod load;
 pub mod node;
 pub mod phrase;
 pub mod report;
+pub mod solids;
 pub mod units;
+pub mod wishlist;
 pub mod world;
 
 pub use build::{Compiled, compile};

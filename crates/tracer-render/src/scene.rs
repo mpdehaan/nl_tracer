@@ -7,7 +7,7 @@ use crate::bvh::Bvh;
 use crate::camera::CameraSpec;
 use crate::geometry::{Hit, MaterialId, Primitive, Shape};
 use crate::material::Material;
-use crate::math::{Ray, Vec3};
+use crate::math::{Ray, Transform, Vec3};
 use crate::spectrum::Spectrum;
 
 #[derive(Clone, Debug)]
@@ -65,12 +65,26 @@ impl Scene {
     }
 
     pub fn add(&mut self, shape: Shape, material: MaterialId) {
+        self.add_transformed(shape, material, None);
+    }
+
+    /// Adds a shape placed by `transform` (rotation, scale, translation).
+    pub fn add_transformed(
+        &mut self,
+        shape: Shape,
+        material: MaterialId,
+        transform: Option<Transform>,
+    ) {
         assert!(
             material < self.materials.len(),
             "unknown material id {material}"
         );
-        let p = Primitive { shape, material };
-        if p.shape.bounds().is_some() {
+        let p = Primitive {
+            shape,
+            material,
+            transform,
+        };
+        if p.bounds().is_some() {
             self.bounded.push(p);
             self.bvh = None;
         } else {
@@ -92,6 +106,20 @@ impl Scene {
             };
             self.add(Shape::Triangle { a, b, c }, material);
         }
+    }
+
+    /// Like [`Scene::add_convex_mesh`], with every vertex placed by `transform`.
+    pub fn add_convex_mesh_transformed(
+        &mut self,
+        triangles: &[[Vec3; 3]],
+        material: MaterialId,
+        transform: &Transform,
+    ) {
+        let placed: Vec<[Vec3; 3]> = triangles
+            .iter()
+            .map(|t| t.map(|v| transform.point_to_world(v)))
+            .collect();
+        self.add_convex_mesh(&placed, material);
     }
 
     /// Triangular prism lying along the z axis, triangle base on `base_center.y`.

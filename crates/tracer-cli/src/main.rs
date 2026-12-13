@@ -12,6 +12,9 @@ USAGE:
     tracer render <scene.yml> [OPTIONS]    render a scene file and print the report
     tracer render --demo <name> [OPTIONS]  render a built-in demo: showcase, blackbody
     tracer explain <scene.yml>             show what was understood, without rendering
+    tracer wishlist <scene.yml>... [--out <file.md>]
+                                           list what wasn't understood across scenes, as an
+                                           enhancement request for a person or for Claude
 
 OPTIONS (override the file's render: section):
     --out <path>        PNG to write              [default: out/<name>.png]
@@ -39,6 +42,7 @@ fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("render") => render_cmd(&args[1..]),
         Some("explain") => explain_cmd(&args[1..]),
+        Some("wishlist") => wishlist_cmd(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
             Ok(())
@@ -74,6 +78,47 @@ fn explain_cmd(args: &[String]) -> Result<(), String> {
         println!();
     }
     print!("report\n------\n{report}");
+    Ok(())
+}
+
+fn wishlist_cmd(args: &[String]) -> Result<(), String> {
+    let mut files = Vec::new();
+    let mut out = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--out" => out = Some(it.next().ok_or("--out needs a file")?.clone()),
+            _ => files.push(PathBuf::from(arg)),
+        }
+    }
+    if files.is_empty() {
+        return Err("usage: tracer wishlist <scene.yml>... [--out <file.md>]".into());
+    }
+    let mut loaded = Vec::new();
+    for path in &files {
+        let (world, mut report) = load_file(path)?;
+        tracer_scene::compile(&world, &mut report);
+        let name = path
+            .file_name()
+            .map_or("scene".into(), |s| s.to_string_lossy().into_owned());
+        loaded.push((name, world, report));
+    }
+    let results: Vec<tracer_scene::wishlist::FileResult> = loaded
+        .iter()
+        .map(|(name, world, report)| tracer_scene::wishlist::FileResult {
+            name,
+            report,
+            prose: &world.prose,
+        })
+        .collect();
+    let text = tracer_scene::wishlist::wishlist(&results);
+    match out {
+        Some(path) => {
+            std::fs::write(&path, &text).map_err(|e| format!("writing {path}: {e}"))?;
+            println!("wrote {path}");
+        }
+        None => print!("{text}"),
+    }
     Ok(())
 }
 

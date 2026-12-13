@@ -1,0 +1,27 @@
+# Stretch goal: a raytraced interpretation of M. C. Escher's "Waterfall"
+# (1961), from prose only. The impossible geometry only works from one
+# camera position, like a Penrose triangle.
+scene: |
+  A stone aqueduct zigzags through three levels, carried on brick towers.
+  Water flows along its channel, down and away from us, turning corner
+  after corner, and yet it arrives back at the top, where it pours over the
+  edge as a waterfall onto a wooden water wheel, then flows into the channel
+  again. It is a loop that seems to always run downhill.
+
+  The aqueduct is built from weathered gray stone blocks. Two square brick
+  towers rise at the corners. On top of the left tower stands a compound of
+  three interlocking cubes; on top of the right tower is a compound of
+  three octahedra (a stellated shape).
+
+  At the base, a small garden of strange large plants grows. A woman hangs
+  laundry from a line near a building, and a man leans on the wall looking
+  at the water.
+
+  Terraced fields and hills stretch into the distance under a pale sky.
+details:
+  - It is drawn like a black and white lithograph, in fine lines and hatching.
+  - The channel walls must line up only from this exact viewpoint, so the loop looks continuous.
+camera: from above and to the left, looking down at the aqueduct, positioned exactly where the impossible joins line up
+render:
+  style: lithograph
+  seed: 1961

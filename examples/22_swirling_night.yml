@@ -1,0 +1,23 @@
+# Stretch goal: a raytraced interpretation of Vincent van Gogh's
+# "The Starry Night" (1889), from prose only.
+scene: |
+  A night sky full of enormous swirling currents of blue and white wind,
+  like eddies in a river, rolling across the whole sky from left to right.
+  Eleven stars blaze with glowing yellow-white halos, each ringed with
+  circles of light. In the upper right a bright orange-yellow crescent
+  moon sits inside its own glowing halo.
+
+  Below, a small quiet village sits in a valley among rolling dark blue
+  hills. Its houses have lit yellow windows, and a church with a tall,
+  thin, pointed spire rises above the roofs. Hills roll away to the horizon.
+
+  In the left foreground a huge dark cypress tree rises like a flame,
+  taller than everything, its branches twisting upward in dark green and
+  brown strokes, reaching into the sky.
+details:
+  - Everything looks painted in thick, visible brushstrokes that follow the shape of things.
+  - The swirls in the sky are the strongest movement in the picture.
+camera: looking out over the village from a hillside, the cypress close on the left, the sky taking up two thirds of the picture
+render:
+  style: painterly
+  seed: 1889

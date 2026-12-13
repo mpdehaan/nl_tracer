@@ -4,8 +4,9 @@ These files are the **spec** and, over time, the **test suite**. They range from
 exact coordinates to loose prose. Rewrite them in your own voice: that is the
 language the system has to learn.
 
-The format is provisional (see `docs/DESIGN.md` §3). Nothing here renders yet.
-M1–M3 make the first ones work, and the later ones drive later milestones.
+The format is described in `docs/LANGUAGE.md`. Every file loads and renders;
+prose is reported and skipped until M2 reads it. Run `tracer wishlist
+examples/*.yml` to see what the examples ask for that isn't built yet.
 
 | File | Exercises |
 |---|---|
@@ -27,3 +28,11 @@ M1–M3 make the first ones work, and the later ones drive later milestones.
 | 16_garden.yml | flowers, foliage, sun, mixed structured and prose |
 | 17_camera_language.yml | focal length, aperture, focus target, framing |
 | 18_structured_table.yml | M1: fully structured objects, units, camera, report |
+| 19_people_poses.yml | poses, affordances (car seat, blanket), mixed detail levels, driveway, fence, TV |
+| 20_shapes_and_materials.yml | M1.5: rotation, polyhedra, hypercube, hollow and wireframe, neon edges, CSG bowl and lens, blend, `define:` |
+| 21_night_diner.yml | stretch goal: Hopper's *Nighthawks* from prose |
+| 22_swirling_night.yml | stretch goal: van Gogh's *The Starry Night*, painterly style |
+| 23_impossible_waterfall.yml | stretch goal: Escher's *Waterfall*, impossible geometry, lithograph style |
+| 24_color_temperature.yml | the blackbody demo as a scene file |
+| 25_material_showcase.yml | the showcase demo as a scene file |
+| 26_neon_open_sign.yml | next goal: neon OPEN sign on brick, wet puddle reflection |

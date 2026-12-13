@@ -1,37 +1,250 @@
 //! The semantic scene: what the file means, before any rendering decisions.
-//! M1 holds simple shapes; later milestones add composite concepts, relations,
-//! figures and media here, never in the renderer.
+//! Later milestones add concepts, relations, figures and media here, never in
+//! the renderer.
 
 use crate::appearance::Appearance;
 use crate::color::Rgb;
+use crate::solids::Solid;
 use std::fmt::Write;
-use tracer_render::Vec3;
+use tracer_render::{Mat3, Vec3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShapeKind {
+pub enum CombineOp {
+    Union,
+    Difference,
+    Intersection,
+    /// Union with smooth fillets.
+    Blend,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Form {
     Sphere,
     Box,
-    /// Triangular prism lying along z.
-    Prism,
+    /// Rounded box; corner radius in meters.
+    RoundedBox {
+        corner: f64,
+    },
+    /// Vertical; diameter = width.
+    Cylinder,
+    /// Bottom diameter = width, `top` diameter (0 = pointed).
+    Cone {
+        top: f64,
+    },
+    /// Outer diameter = width; `tube` = thickness of the ring.
+    Torus {
+        tube: f64,
+    },
+    /// Pill: diameter = width, overall height = height.
+    Capsule,
+    /// Flat, facing up; diameter = width.
+    Disc,
+    Polyhedron(Solid),
+    /// 4D cube projected to 3D, shown by its edges.
+    Hypercube {
+        angle: f64,
+    },
+    /// One shape from several, sharing one material.
+    Combine {
+        op: CombineOp,
+        parts: Vec<Entity>,
+        blend: f64,
+    },
+    /// Objects that move, turn and scale together, each with its own material.
+    Group(Vec<Entity>),
+}
+
+impl Form {
+    pub fn label(&self) -> String {
+        match self {
+            Form::Sphere => "sphere".into(),
+            Form::Box => "box".into(),
+            Form::RoundedBox { .. } => "rounded box".into(),
+            Form::Cylinder => "cylinder".into(),
+            Form::Cone { top } if *top > 0.0 => "truncated cone".into(),
+            Form::Cone { .. } => "cone".into(),
+            Form::Torus { .. } => "torus".into(),
+            Form::Capsule => "capsule".into(),
+            Form::Disc => "disc".into(),
+            Form::Polyhedron(s) => match s {
+                Solid::Cube => "cube".into(),
+                Solid::Tetrahedron => "tetrahedron".into(),
+                Solid::Octahedron => "octahedron".into(),
+                Solid::Dodecahedron => "dodecahedron".into(),
+                Solid::Icosahedron => "icosahedron".into(),
+                Solid::Pyramid { sides } => format!("{sides}-sided pyramid"),
+                Solid::Prism { sides } => format!("{sides}-sided prism"),
+            },
+            Form::Hypercube { .. } => "hypercube".into(),
+            Form::Combine { op, parts, .. } => {
+                format!("{op:?} of {} shapes", parts.len()).to_lowercase()
+            }
+            Form::Group(c) => format!("group of {}", c.len()),
+        }
+    }
+
+    pub fn has_corners(&self) -> bool {
+        matches!(
+            self,
+            Form::Box | Form::Polyhedron(_) | Form::Hypercube { .. }
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Construction {
+    Solid,
+    /// A shell with walls this thick.
+    Hollow {
+        thickness: f64,
+    },
+    /// Only the edges (as rods).
+    EdgesOnly,
+}
+
+/// Rods along a shape's edges.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edges {
+    pub thickness: f64,
+    /// Cycled over the edges; empty means the object's own material.
+    pub materials: Vec<Appearance>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Orientation {
+    /// Degrees; see `Mat3::yaw_pitch_roll`.
+    Euler { yaw: f64, pitch: f64, roll: f64 },
+    /// Degrees about world X, then Y, then Z.
+    Axes(Vec3),
+}
+
+impl Default for Orientation {
+    fn default() -> Self {
+        Orientation::Euler {
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+        }
+    }
+}
+
+impl Orientation {
+    /// The rotation, with yaw replaced when the object is turned to face something.
+    pub fn matrix(&self, facing_yaw: Option<f64>) -> Mat3 {
+        match *self {
+            Orientation::Euler { yaw, pitch, roll } => {
+                Mat3::yaw_pitch_roll(facing_yaw.unwrap_or(yaw), pitch, roll)
+            }
+            Orientation::Axes(a) => {
+                facing_yaw.map_or(Mat3::IDENTITY, Mat3::rot_y) * Mat3::xyz_degrees(a)
+            }
+        }
+    }
+
+    pub fn is_identity(&self) -> bool {
+        match *self {
+            Orientation::Euler { yaw, pitch, roll } => yaw == 0.0 && pitch == 0.0 && roll == 0.0,
+            Orientation::Axes(a) => a == Vec3::ZERO,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entity {
     pub name: String,
-    pub shape: ShapeKind,
+    pub form: Form,
+    /// Position of the object's origin (its center), relative to its parent.
     pub center: Vec3,
-    /// Width, height, depth in meters (a sphere uses width as its diameter).
+    /// Width, height, depth in meters (for groups and combinations, unused).
     pub size: Vec3,
+    pub scale: Vec3,
+    pub orientation: Orientation,
+    pub facing: Option<Target>,
     pub appearance: Appearance,
+    pub construction: Construction,
+    pub edges: Option<Edges>,
     /// Set when the thing is unknown and drawn as a stand-in.
     pub placeholder_for: Option<String>,
 }
 
 impl Entity {
-    pub fn half_extent(&self) -> Vec3 {
-        match self.shape {
-            ShapeKind::Sphere => Vec3::splat(self.size.x / 2.0),
-            _ => self.size * 0.5,
+    pub fn new(name: impl Into<String>, form: Form, size: Vec3) -> Entity {
+        Entity {
+            name: name.into(),
+            form,
+            center: Vec3::ZERO,
+            size,
+            scale: Vec3::splat(1.0),
+            orientation: Orientation::default(),
+            facing: None,
+            appearance: Appearance::default(),
+            construction: Construction::Solid,
+            edges: None,
+            placeholder_for: None,
+        }
+    }
+
+    /// Rotation and scale (facing is applied later, when targets are known).
+    pub fn linear(&self) -> Mat3 {
+        self.orientation.matrix(None) * Mat3::scale(self.scale)
+    }
+
+    /// Bounds in the object's own frame, before rotation and scale.
+    pub fn local_bounds(&self) -> (Vec3, Vec3) {
+        let half = |h: Vec3| (-h, h);
+        let s = self.size;
+        match &self.form {
+            Form::Sphere => half(Vec3::splat(s.x / 2.0)),
+            Form::Cylinder | Form::Capsule => half(Vec3::new(s.x / 2.0, s.y / 2.0, s.x / 2.0)),
+            Form::Cone { top } => {
+                let r = s.x.max(*top) / 2.0;
+                half(Vec3::new(r, s.y / 2.0, r))
+            }
+            Form::Torus { tube } => half(Vec3::new(s.x / 2.0, tube / 2.0, s.x / 2.0)),
+            Form::Disc => half(Vec3::new(s.x / 2.0, 0.0, s.x / 2.0)),
+            Form::Combine {
+                op: CombineOp::Difference,
+                parts,
+                ..
+            } => parts
+                .first()
+                .map_or((Vec3::ZERO, Vec3::ZERO), Entity::placed_bounds),
+            Form::Combine {
+                parts: children, ..
+            }
+            | Form::Group(children) => children
+                .iter()
+                .map(Entity::placed_bounds)
+                .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+                .unwrap_or((Vec3::ZERO, Vec3::ZERO)),
+            _ => half(s * 0.5),
+        }
+    }
+
+    /// Bounds in the parent's frame: rotated, scaled and moved to `center`.
+    pub fn placed_bounds(&self) -> (Vec3, Vec3) {
+        let (lo, hi) = self.local_bounds();
+        let m = self.linear();
+        let mut out = (Vec3::splat(f64::INFINITY), Vec3::splat(f64::NEG_INFINITY));
+        for i in 0..8 {
+            let c = Vec3::new(
+                if i & 1 == 0 { lo.x } else { hi.x },
+                if i & 2 == 0 { lo.y } else { hi.y },
+                if i & 4 == 0 { lo.z } else { hi.z },
+            );
+            let p = m * c + self.center;
+            out = (out.0.min(p), out.1.max(p));
+        }
+        out
+    }
+
+    fn find(&self, name: &str) -> Option<&Entity> {
+        if self.name.eq_ignore_ascii_case(name) {
+            return Some(self);
+        }
+        match &self.form {
+            Form::Group(children) => children.iter().find_map(|c| c.find(name)),
+            _ => None,
         }
     }
 }
@@ -69,6 +282,9 @@ pub enum Target {
     Point(Vec3),
     /// An object by name.
     Entity(String),
+    /// A compass or camera-relative direction.
+    Direction(Vec3),
+    Camera,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -142,15 +358,76 @@ fn target(t: &Target) -> String {
     match t {
         Target::Point(p) => v(*p),
         Target::Entity(n) => format!("\"{n}\""),
+        Target::Direction(d) => format!("direction {}", v(*d)),
+        Target::Camera => "the camera".into(),
+    }
+}
+
+fn describe_entity(e: &Entity, depth: usize, s: &mut String) {
+    let pad = "  ".repeat(depth + 1);
+    let dims = match &e.form {
+        Form::Group(_) | Form::Combine { .. } => String::new(),
+        Form::Sphere | Form::Disc => format!(" {:.2} m across", e.size.x),
+        _ => format!(" {:.2} × {:.2} × {:.2} m", e.size.x, e.size.y, e.size.z),
+    };
+    let shape = match &e.placeholder_for {
+        Some(noun) => format!("placeholder box for \"{noun}\""),
+        None => e.form.label(),
+    };
+    let mut extra = Vec::new();
+    match e.construction {
+        Construction::Solid => {}
+        Construction::Hollow { thickness } => extra.push(format!("hollow, walls {thickness:.3} m")),
+        Construction::EdgesOnly => extra.push("edges only".into()),
+    }
+    if let Some(edges) = &e.edges {
+        extra.push(format!(
+            "{} edge materials, rods {:.3} m",
+            edges.materials.len(),
+            edges.thickness
+        ));
+    }
+    if !e.orientation.is_identity() {
+        extra.push(match e.orientation {
+            Orientation::Euler { yaw, pitch, roll } => {
+                format!("yaw {yaw}° pitch {pitch}° roll {roll}°")
+            }
+            Orientation::Axes(a) => format!("rotated {}°", v(a)),
+        });
+    }
+    if let Some(t) = &e.facing {
+        extra.push(format!("facing {}", target(t)));
+    }
+    if e.scale != Vec3::splat(1.0) {
+        extra.push(format!("scaled {}", v(e.scale)));
+    }
+    let extra = if extra.is_empty() {
+        String::new()
+    } else {
+        format!(" [{}]", extra.join(", "))
+    };
+    let _ = writeln!(
+        s,
+        "{pad}- {}: {shape}{dims} at {}{extra}; {}",
+        e.name,
+        v(e.center),
+        e.appearance.describe()
+    );
+    if let Form::Group(children)
+    | Form::Combine {
+        parts: children, ..
+    } = &e.form
+    {
+        for c in children {
+            describe_entity(c, depth + 1, s);
+        }
     }
 }
 
 impl World {
-    /// Finds an object by name, ignoring case.
+    /// Finds an object by name (case ignored), including inside groups.
     pub fn entity(&self, name: &str) -> Option<&Entity> {
-        self.entities
-            .iter()
-            .find(|e| e.name.eq_ignore_ascii_case(name))
+        self.entities.iter().find_map(|e| e.find(name))
     }
 
     /// "What I understood": a plain listing of the interpreted scene.
@@ -158,24 +435,7 @@ impl World {
         let mut s = String::new();
         let _ = writeln!(s, "objects ({}):", self.entities.len());
         for e in &self.entities {
-            let shape = match (e.shape, &e.placeholder_for) {
-                (_, Some(noun)) => format!("placeholder box for \"{noun}\""),
-                (ShapeKind::Sphere, _) => format!("sphere {:.2} m across", e.size.x),
-                (ShapeKind::Box, _) => {
-                    format!("box {:.2} × {:.2} × {:.2} m", e.size.x, e.size.y, e.size.z)
-                }
-                (ShapeKind::Prism, _) => format!(
-                    "prism {:.2} × {:.2} × {:.2} m",
-                    e.size.x, e.size.y, e.size.z
-                ),
-            };
-            let _ = writeln!(
-                s,
-                "  - {}: {shape} at {}; {}",
-                e.name,
-                v(e.center),
-                e.appearance.describe()
-            );
+            describe_entity(e, 0, &mut s);
         }
         match &self.ground {
             Some(g) => {

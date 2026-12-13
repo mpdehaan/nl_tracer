@@ -26,7 +26,28 @@ pub struct Appearance {
     /// Emission strength; implies `Surface::Light`.
     pub glow: Option<f64>,
     pub kelvin: Option<f64>,
+    /// Gas-discharge emission: "neon", "sodium", "mercury".
+    pub gas: Option<&'static str>,
     pub checker: bool,
+}
+
+/// Optical materials: refractive index at 587.6 nm and Abbe number.
+pub fn optical(name: &str) -> Option<(Ior, &'static str)> {
+    let (n, v, label) = match name {
+        "glass" | "crown" | "bk7" => (1.5168, 64.17, "crown glass"),
+        "flint" => (1.7847, 25.68, "flint glass"),
+        "silica" | "fused silica" => (1.4585, 67.8, "fused silica"),
+        "quartz" => (1.5443, 70.0, "quartz"),
+        "sapphire" => (1.768, 72.2, "sapphire"),
+        "diamond" => (2.417, 55.3, "diamond"),
+        "zirconia" | "cubic zirconia" => (2.15, 33.0, "cubic zirconia"),
+        "acrylic" | "plexiglass" | "lucite" => (1.491, 57.2, "acrylic"),
+        "polycarbonate" => (1.586, 30.0, "polycarbonate"),
+        "water" => (1.333, 55.7, "water"),
+        "ice" => (1.309, 56.0, "ice"),
+        _ => return None,
+    };
+    Some((Ior::from_abbe(n, v), label))
 }
 
 const DEFAULT_ALBEDO: f64 = 0.7;
@@ -46,6 +67,7 @@ impl Appearance {
         self.ior = o.ior.or(self.ior);
         self.glow = o.glow.or(self.glow);
         self.kelvin = o.kelvin.or(self.kelvin);
+        self.gas = o.gas.or(self.gas);
         self.checker |= o.checker;
     }
 
@@ -100,10 +122,14 @@ impl Appearance {
                     .map_or(Spectrum::Constant(1.0), |[r, g, b]| Spectrum::Rgb(r, g, b)),
             },
             Surface::Light => Material::Emissive {
-                emission: match (self.kelvin, self.color) {
-                    (Some(kelvin), _) => Spectrum::Blackbody { kelvin },
-                    (None, Some([r, g, b])) => Spectrum::Rgb(r, g, b),
-                    (None, None) => Spectrum::Constant(1.0),
+                emission: match (self.kelvin, self.color, self.gas) {
+                    (Some(kelvin), _, _) => Spectrum::Blackbody { kelvin },
+                    // "Blue neon": the color wins over the gas's own lines.
+                    (None, Some([r, g, b]), _) => Spectrum::Rgb(r, g, b),
+                    (None, None, Some(gas)) => {
+                        tracer_render::spectrum::gas(gas).unwrap_or(Spectrum::Constant(1.0))
+                    }
+                    (None, None, None) => Spectrum::Constant(1.0),
                 },
                 intensity: self.glow.unwrap_or(DEFAULT_GLOW),
             },
@@ -131,6 +157,9 @@ impl Appearance {
         }
         if let Some(r) = self.roughness {
             parts.push(format!("roughness {r:.2}"));
+        }
+        if let Some(g) = self.gas {
+            parts.push(g.to_string());
         }
         if let Some(k) = self.kelvin {
             parts.push(format!("{k:.0}K"));

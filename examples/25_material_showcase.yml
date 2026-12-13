@@ -1,0 +1,21 @@
+# The renderer's material showcase, as a scene file: flint glass, gold,
+# red plastic, matte blue, a warm light, a mirror and a glass prism, with
+# shallow depth of field. Same as `tracer render --demo showcase`, roughly.
+objects:
+  - { name: crystal ball, is: a flint glass sphere, diameter: 1.4, at: [0, 0] }
+  - { name: gold ball, is: a polished gold sphere, diameter: 1.2, at: [-1.8, -0.5] }
+  - { name: red ball, is: a glossy red sphere, diameter: 1.2, at: [1.8, -0.5] }
+  - { name: block, is: a matte blue cube, size: 1.4, at: [0, -2.5] }
+  - { name: lamp, is: a warm glowing sphere, glow: 10, diameter: 0.44, at: [-0.9, 1.4] }
+  - { name: mirror ball, is: a mirror sphere, diameter: 2, at: [3.2, -2.5] }
+  - { name: prism, is: a flint glass prism, size: [0.6, 0.5, 0.8], at: [1.0, 1.5] }
+camera:
+  position: [0, 1.4, 6]
+  look_at: [0, 0.7, 0]
+  lens: 35mm
+  f_stop: 2.8
+  focus: crystal ball
+ground: { checker: true }
+sky: clear
+render:
+  samples: 256

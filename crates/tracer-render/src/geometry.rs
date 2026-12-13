@@ -1,6 +1,7 @@
 //! Shapes, bounding boxes and ray intersection.
 
-use crate::math::{Ray, Vec3};
+use crate::math::{Ray, Transform, Vec3};
+use crate::sdf::Sdf;
 
 pub type MaterialId = usize;
 
@@ -68,7 +69,7 @@ pub enum Shape {
         center: Vec3,
         radius: f64,
     },
-    /// Axis-aligned box. Rotated boxes arrive with transforms in M4.
+    /// Axis-aligned box; rotate it with a primitive transform.
     Cuboid {
         min: Vec3,
         max: Vec3,
@@ -84,9 +85,26 @@ pub enum Shape {
         point: Vec3,
         normal: Vec3,
     },
+    /// Flat disc at the origin facing +y.
+    Disc {
+        radius: f64,
+    },
+    /// Signed distance field; build with [`Shape::sdf`] so bounds are cached.
+    Sdf {
+        sdf: Box<Sdf>,
+        bounds: Aabb,
+    },
 }
 
 impl Shape {
+    pub fn sdf(sdf: Sdf) -> Shape {
+        let bounds = sdf.bounds();
+        Shape::Sdf {
+            sdf: Box::new(sdf),
+            bounds,
+        }
+    }
+
     pub fn bounds(&self) -> Option<Aabb> {
         match *self {
             Shape::Sphere { center, radius } => Some(Aabb {
@@ -102,6 +120,11 @@ impl Shape {
                 })
             }
             Shape::Plane { .. } => None,
+            Shape::Disc { radius } => Some(Aabb {
+                min: Vec3::new(-radius, -1e-6, -radius),
+                max: Vec3::new(radius, 1e-6, radius),
+            }),
+            Shape::Sdf { bounds, .. } => Some(bounds),
         }
     }
 
@@ -194,6 +217,16 @@ impl Shape {
                 let t = (point - ray.origin).dot(normal) / denom;
                 (t > tmin && t < tmax).then_some((t, normal))
             }
+            Shape::Disc { radius } => {
+                if ray.dir.y.abs() < 1e-12 {
+                    return None;
+                }
+                let t = -ray.origin.y / ray.dir.y;
+                let p = ray.at(t);
+                (t > tmin && t < tmax && p.x * p.x + p.z * p.z <= radius * radius)
+                    .then_some((t, Vec3::Y))
+            }
+            Shape::Sdf { ref sdf, bounds } => sdf.intersect(&bounds, ray, tmin, tmax),
         }
     }
 }
@@ -202,6 +235,8 @@ impl Shape {
 pub struct Primitive {
     pub shape: Shape,
     pub material: MaterialId,
+    /// Places the shape: rotation, scale (any), translation.
+    pub transform: Option<Transform>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -216,8 +251,40 @@ pub struct Hit {
 }
 
 impl Primitive {
+    pub fn new(shape: Shape, material: MaterialId) -> Self {
+        Self {
+            shape,
+            material,
+            transform: None,
+        }
+    }
+
+    pub fn bounds(&self) -> Option<Aabb> {
+        let b = self.shape.bounds()?;
+        let Some(tr) = &self.transform else {
+            return Some(b);
+        };
+        Some((0..8).fold(Aabb::empty(), |acc, i| {
+            let corner = Vec3::new(
+                if i & 1 == 0 { b.min.x } else { b.max.x },
+                if i & 2 == 0 { b.min.y } else { b.max.y },
+                if i & 4 == 0 { b.min.z } else { b.max.z },
+            );
+            acc.grow(tr.point_to_world(corner))
+        }))
+    }
+
     pub fn hit(&self, ray: &Ray, tmin: f64, tmax: f64) -> Option<Hit> {
-        let (t, outward) = self.shape.intersect(ray, tmin, tmax)?;
+        // Transformed shapes are hit in their own space. The local direction
+        // isn't renormalized, so `t` means the same thing in both spaces.
+        let (t, outward) = match &self.transform {
+            None => self.shape.intersect(ray, tmin, tmax)?,
+            Some(tr) => {
+                let local = Ray::new(tr.point_to_local(ray.origin), tr.vector_to_local(ray.dir));
+                let (t, n) = self.shape.intersect(&local, tmin, tmax)?;
+                (t, tr.normal_to_world(n))
+            }
+        };
         let front_face = ray.dir.dot(outward) < 0.0;
         Some(Hit {
             t,
@@ -293,14 +360,42 @@ mod tests {
     }
 
     #[test]
-    fn hit_normal_faces_the_ray() {
+    fn rotated_box_and_disc() {
+        use crate::math::Mat3;
+        // A unit cube turned 45° about y: its corner now reaches x = √2/2.
         let p = Primitive {
-            shape: Shape::Sphere {
+            shape: Shape::Cuboid {
+                min: Vec3::splat(-0.5),
+                max: Vec3::splat(0.5),
+            },
+            material: 0,
+            transform: Transform::new(Mat3::rot_y(45.0), Vec3::ZERO),
+        };
+        let h = p
+            .hit(&ray([5., 0., 0.], [-1., 0., 0.]), 1e-4, f64::INFINITY)
+            .unwrap();
+        assert!((h.point.x - 0.5f64.sqrt()).abs() < 1e-9);
+        assert!((p.bounds().unwrap().max.x - 0.5f64.sqrt()).abs() < 1e-9);
+        let d = Shape::Disc { radius: 1.0 };
+        assert!(
+            d.intersect(&ray([0.5, 1., 0.], [0., -1., 0.]), 1e-4, 9.0)
+                .is_some()
+        );
+        assert!(
+            d.intersect(&ray([1.5, 1., 0.], [0., -1., 0.]), 1e-4, 9.0)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn hit_normal_faces_the_ray() {
+        let p = Primitive::new(
+            Shape::Sphere {
                 center: Vec3::ZERO,
                 radius: 1.0,
             },
-            material: 0,
-        };
+            0,
+        );
         let h = p
             .hit(&ray([0., 0., 0.], [0., 1., 0.]), 1e-4, f64::INFINITY)
             .unwrap();

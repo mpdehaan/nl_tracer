@@ -1,0 +1,24 @@
+# Next goal: a neon OPEN sign on a brick wall at night, with a puddle
+# below reflecting it. Needs: neon tubes bent into letters (a stroke font
+# written in code), red neon light spilling onto the wall, and reflective
+# rippled water.
+scene: |
+  At night, a red neon sign that spells OPEN in rounded cursive tubes
+  hangs on a dark red brick wall, about two meters off the ground. A thin
+  blue neon outline runs around the word in a rounded rectangle. The tubes
+  glow hot pink-red at their cores and cast a soft red glow on the bricks
+  around them, picking out the mortar lines.
+
+  Below the sign, the sidewalk is wet, and a wide shallow puddle of still
+  black water reflects the sign upside down, the reflection broken slightly
+  by a few small ripples. Everything else is dark.
+details:
+  - The neon tubes are about 12 millimeters thick, with small black-painted gaps where the letters join.
+  - The air is slightly damp, so the sign has a faint haze around it.
+camera:
+  position: [0, 0.6, 4]
+  look_at: [0, 1.4, 0]
+  lens: 35mm
+  f_stop: 4
+render:
+  seed: 7

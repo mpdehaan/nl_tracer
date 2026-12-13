@@ -1,0 +1,87 @@
+# The structured vocabulary from M1.5: shapes, rotation, hollow and
+# wireframe solids, neon edges, combined shapes, groups and definitions.
+# Short phrases and exact keys mix freely.
+define:
+  materials:
+    old brass: { base: brass, roughness: 0.35 }
+    lead crystal: { ior: 1.6, dispersion: 25 }
+  objects:
+    stool:
+      group:
+        - { name: seat, is: glossy dark brown cylinder, at: [0, 0.62, 0], size: [0.4, 0.04, 0.4] }
+        - { name: post, is: old brass cylinder, at: [0, 0.31, 0], size: [0.05, 0.6, 0.05] }
+        - { name: foot, is: old brass cylinder, at: [0, 0.01, 0], size: [0.34, 0.02, 0.34] }
+
+objects:
+  - name: neon cube
+    is: a hollow glass cube
+    size: 0.8
+    thickness: 1 cm
+    at: [-2.4, -0.6]
+    rotate: { yaw: 25 }
+    edges: { thickness: 2 cm, materials: [red neon, green neon, blue neon, sodium glow] }
+
+  - name: dodecahedron
+    is: a wireframe polished copper dodecahedron
+    size: 0.8
+    at: [-1.1, 0.2]
+    edges: { thickness: 3 cm }
+
+  - name: tesseract
+    is: a glowing pale blue hypercube
+    size: 0.9
+    at: [0.2, 0.55, -0.8]
+    angle_4d: 12
+
+  - name: torus
+    is: a glossy red torus
+    size: [0.8, 0.2, 0.8]
+    at: [1.4, 0]
+    rotate: { pitch: 70, yaw: -20 }
+
+  - name: pyramid
+    is: a gold pyramid
+    size: [0.6, 0.5, 0.6]
+    at: [2.4, -0.7]
+
+  - name: bowl
+    is: glossy cobalt blue ceramic
+    difference:
+      - { is: sphere, diameter: 0.6 }
+      - { is: sphere, diameter: 0.54, at: [0, 0.04, 0] }
+      - { is: box, size: [0.7, 0.4, 0.7], at: [0, 0.3, 0] }
+    at: [-0.4, 0.9]
+
+  - name: lens
+    material: lead crystal
+    intersection:
+      - { is: sphere, diameter: 1.2, at: [0, 0, -0.52] }
+      - { is: sphere, diameter: 1.2, at: [0, 0, 0.52] }
+    at: [0.8, 0.3, 0.9]
+    facing: camera
+
+  - name: drop
+    is: clear water
+    blend:
+      - { is: sphere, diameter: 0.3 }
+      - { is: cone, size: [0.18, 0.3, 0.18], at: [0, 0.17, 0] }
+    blend_radius: 6 cm
+    at: [1.7, 0.7]
+
+  - name: left stool
+    is: a stool
+    at: [3.3, 0.4]
+    rotate: 15
+
+camera:
+  position: [0.4, 2.4, 7.2]
+  look_at: [0.4, 0.4, 0]
+  lens: 35mm
+  f_stop: 5.6
+  focus: bowl
+
+ground: { is: matte light gray, checker: true }
+sky: overcast
+
+render:
+  quality: preview

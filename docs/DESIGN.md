@@ -47,6 +47,8 @@ semantic graph (crate `tracer-scene`, M1).
 
 ## 3. Scene file (provisional)
 
+The full structured vocabulary (target and status) is in [LANGUAGE.md](LANGUAGE.md).
+
 ```yaml
 scene: |
   Prose. Any length. Vague or exact.
@@ -117,11 +119,59 @@ People, robots, animals and imaginary creatures share one system:
   `bird` (chicken), `radial/tentacled` (alien), `custom` (composed from parts:
   "six legs, three eyes on stalks"). Proportions are parameters (age, build,
   species), and **species are presets** over a body plan.
+- **Who a person is**: age (infant to elderly, changing proportions, posture
+  and skin), gender and gender presentation (proportions, hair, clothing,
+  never assumed when unstated; unstated means a reported default), height,
+  weight and build (slim, stocky, muscular, heavy), and facial
+  characteristics (face shape, nose, eyes, brows, lips, jaw, skin tone,
+  freckles, wrinkles, beards, glasses). All are parameters on the body plan,
+  so "a tall elderly woman with glasses" is one figure with four settings.
+- **People are dressed**: clothing is a first-class part of every figure,
+  not an add-on. Unspecified clothing is invented to suit the setting
+  (a bedroom → pajamas, a street at night in the rain → a coat) and reported.
+- **Crowds and groups**: many figures from one description ("a crowd of
+  commuters", "a family of four", "a line of people waiting at a bus stop",
+  "a choir in three rows"). Variation in age, build, clothing and pose comes
+  from the seed. Group shapes (cluster, queue, ring, rows, scattered) and
+  facing come from the spacing research in §5a-ii. Groups of animals work the
+  same way (a flock of chickens).
 - **Surfaces**: skin (subsurface scattering), fur and feathers (procedural shells
   or strands, later), metal and plastic panels for robots, clothing as layers over
   body regions.
-- **Poses**: named poses (standing, sitting, kneeling, lunging, reaching,
-  pecking) plus joint overrides, solved with inverse kinematics against targets.
+- **Levels of detail** (one skeleton, several bodies, chosen by `style` or per figure):
+  - *abstract*: stick figure, wooden artist's mannequin, capsules and spheres,
+    blocky or low-poly figures, silhouettes, wireframe or glowing-line people
+  - *stylized*: clay or toy proportions, cartoon heads, simplified hands
+  - *detailed*: anatomical proportions, faces with expression, hands with
+    fingers, hair, clothing with folds
+- **Poses**: standing, pointing (at a target, by IK), waving, sitting (on a chair,
+  a bench, the ground, cross-legged), walking and running (a stride phase, so
+  the same word gives a believable mid-step pose), lying down (on the back,
+  side or front; in bed, on grass), kneeling, crouching, lunging, reaching,
+  leaning, holding, carrying, driving, riding, sleeping, plus joint overrides.
+  Solved with inverse kinematics against targets, with balance and ground
+  contact checked so feet don't float or sink.
+- **Subtle body language**: the difference between a pose and an expression
+  is in small things: weight shifted to one leg, a slight head tilt, shoulders
+  raised or dropped, hands relaxed, clasped or fidgeting, arms crossed or open,
+  leaning toward or away from someone, gaze direction. These are parameters
+  layered on any pose, so "standing, a little nervous" is standing plus
+  raised shoulders, clasped hands and averted gaze.
+- **Emotion and state** (later): happy, sad, laughing, crying, sleepy, asleep,
+  angry, tired, alert, fearful, surprised, bored, in love. Each maps to facial
+  parameters (brows, eyelids, mouth, gaze; tears, flushed cheeks) and to body
+  language (posture, slump, tension, head tilt, hand position), so "a tired
+  man" changes the whole figure, not just the face. Abstract figures show
+  emotion through posture alone. Intensity words such as "slightly",
+  "very" and "on the verge of" scale it.
+- **Affordances**: objects say how bodies use them, so poses snap into place
+  without coordinates. A chair has a seat surface, a backrest and a front
+  direction. A bed has a lying surface, pillow end and covers. A car has
+  seats, a steering wheel, pedals and door openings. A bench, a stool, a
+  couch, stairs (step heights) and a doorway work the same way. "Sitting in the
+  driver's seat with one hand on the wheel" resolves through the car's
+  affordances. Covers (blankets) drape over a lying figure using the same
+  draping as §5a textiles.
 - **Actions** map to poses and states, not animation: "opening a mailbox" → door
   open about 100°, hand IK target on the handle.
 - **Interactions** are multi-figure constraint sets:
@@ -138,7 +188,10 @@ proportions.
 
 ## 5a. Vocabulary catalog (target domains)
 
-These are not a fixed list, just the areas the taxonomy has to grow into. Each
+These are not a fixed list, just the areas the taxonomy has to grow into.
+**Each area gets its own research pass when its milestone arrives**
+(how real things look, are built, are sized and are arranged, and how other
+renderers and procedural systems handle them) before any code is written for it. Each
 entry notes the technique that probably backs it.
 
 **Surface qualities** (apply to anything)
@@ -150,22 +203,116 @@ entry notes the technique that probably backs it.
 - Backed by layered materials (base + clear coat + dirt/wetness masks),
   GGX microfacets and procedural noise masks.
 
+**Materials as a continuum** (surfaces → volumes)
+- metal, glass, wood, fabric, tile, stone, plastic, ice … through
+  translucent and dense-scattering stuff (jello, wax, milk, marble, skin,
+  frosted ice) to pure volumes (smoke, fog, vapor, steam, clouds, dust).
+- One model spans it: a surface (reflection, refraction) that may enclose a
+  medium (absorption, scattering, emission, density). Jello is a refractive
+  boundary over a colored, lightly scattering medium; smoke is a medium with
+  no boundary; frosted glass is a rough boundary over a clear medium. "All
+  the things in between" are parameter settings, so the vocabulary maps words to
+  points along these axes: clear ↔ cloudy ↔ opaque, smooth ↔ rough, empty ↔ dense.
+
+**Liquids**
+- water, juice (orange, apple, grape), coffee, tea, milk, soda (cola, clear
+  soda with bubbles), wine, beer (foam), honey, oil.
+- Each is an absorption and scattering spectrum (coffee absorbs strongly,
+  milk scatters, juice is pulpy and cloudy) inside a refractive boundary.
+- Liquids in containers: fill level ("half full"), a meniscus, a surface
+  that is level whatever the container's tilt, bubbles (soda, beer), condensation
+  droplets on cold glasses, foam, spills and puddles.
+
+**Still life (Renaissance and Dutch Golden Age)**
+- vessels: vases, bowls, pitchers, goblets, roemers (green glass wine glasses), silver and
+  pewter plates, ceramic jugs, baskets
+- fruit: apples, pears, grapes (bunches, bloom on the skin), lemons (a peeled
+  spiral), oranges, pomegranates (split), plums, cherries, figs, peaches (fuzz)
+- flowers: tulips, roses, peonies, lilies, irises, in vases and fallen
+  petals; insects (a fly, a butterfly)
+- other: bread, cheese, oysters, nuts, a skull, a candle (lit or snuffed),
+  books, an hourglass, a pocket watch, a musical instrument, a knife over
+  the table edge, a draped tablecloth or rug on the table
+- lighting: a single window light from the upper left, a dark background
+  (chiaroscuro), and a stone or wooden ledge. A scene type `still life` supplies these.
+
+**Geometric and abstract shapes**
+- primitives: sphere, cube and box, cylinder, cone, pyramid (square, triangular,
+  n-sided), prism (n-sided), torus, capsule, disc, ring, rounded box
+- Platonic solids: tetrahedron, cube, octahedron, dodecahedron, icosahedron;
+  later Archimedean solids, stars (stellations), and higher-dimensional
+  objects projected into 3D (hypercube or tesseract, 16-cell, 24-cell), with a 4D
+  rotation angle
+- **construction**: solid, hollow (a shell of given thickness), wireframe or
+  edges only (each edge a rod or tube), faces only, and combinations
+- **per-part materials**: each edge, face or segment can have its own material,
+  such as a cube whose twelve edges are different neon colors, a glass cube with
+  glowing edges, or alternating faces of gold and black
+- arrangements: grids, spirals, nested shapes (a cube inside a sphere inside a
+  dodecahedron), CSG combinations
+
+**Terrain and landforms**
+- mountains (alpine peaks, ridges, rounded old mountains, volcanoes with
+  craters, mesas and buttes, spires), hills (rolling, terraced), valleys,
+  canyons, cliffs, dunes, plains, plateaus, craters, riverbeds, shorelines.
+- undulating surfaces in general: gentle rolling ground, sine-wave and ripple
+  fields, sand ripples, abstract wavy sheets.
+- Backed by heightfields and SDF terrain from procedural noise: fbm for hills,
+  ridged multifractal for mountains, domain warping for natural shapes, and
+  terracing, with simple erosion-like filters later. Materials are assigned by
+  slope and altitude (snow above a line, rock on steep faces, grass on flats,
+  scree at the foot of cliffs). Words like "jagged", "gentle", "snow-capped",
+  "distant" and "towering" map to parameters.
+
+**Optics and translucency**
+- opacity scale: transparent, clear, translucent (light through, image
+  blurred), semi-opaque, opaque; translucent fabrics (sheer curtains, lampshades,
+  paper, leaves) via thin-wall diffuse transmission.
+- optical materials with real indices of refraction and dispersion (Abbe
+  number): crown glass (BK7), flint glass, fused silica, quartz, sapphire,
+  diamond, cubic zirconia, acrylic, polycarbonate, water, ice, oil; later
+  birefringence (calcite double image) and polarization.
+- lenses: biconvex, plano-convex, biconcave, meniscus, cylindrical, Fresnel,
+  built as intersections and differences of spheres and cylinders (works with
+  M1.5 shape combining). Magnifying glasses (lens + rim + handle), spectacles,
+  prisms, beam splitters, mirrors (flat, concave, convex), crystal balls,
+  water drops as lenses.
+
 **Textiles and soft goods**
 - blankets, sheets, towels, curtains, rugs, carpet, tablecloths, pillows.
 - *covering* or *draped over* is a relation: the cloth shape is generated by
   **procedural draping** over the support geometry (drop, settle, fold
   noise), not by full cloth simulation, at least at first.
-- weaves: cotton, wool, knit, denim, silk/satin (anisotropic sheen),
-  velvet (retroreflective sheen), fleece. Sheen BRDF, with fiber normal maps
-  done procedurally.
+- weaves: cotton, linen, wool, knit, denim, silk/satin (anisotropic sheen),
+  velvet (retroreflective sheen), fleece, canvas, burlap, lace (cut-outs),
+  tweed, corduroy (ribbed). Sheen BRDF, with fiber normal maps done
+  procedurally; thin fabric is translucent when backlit (curtains).
+- by use:
+  - sheets and blankets: tucked, rumpled, folded, draped over a bed or chair
+  - clothing: shirts, pants, dresses, as layers on bodies with pose-driven folds
+  - curtains: hanging folds, tied back, sheer or blackout, moving in a breeze
+  - upholstery: fabric or leather stretched over furniture, with buttons,
+    seams, wear on the arms
+  - rugs: flat-woven or pile, patterned (Persian-style patterns are procedural), fringed
+  - carpet: pile height, loops versus cut pile, wall-to-wall
+- patterns on fabric: stripes, plaid and tartan, gingham, polka dots,
+  floral (procedural), herringbone.
 
 **Clothing**
-- shirts, jeans, jackets, dresses, hats, scarves, shoes, armor, robot panels.
-- Layers over body regions of a body plan, with fit (tight, loose, baggy),
-  sleeve and leg length, and pose-driven folds.
+- types: shirts (button-down, tee shirts, polos, blouses), sweatshirts and
+  hoodies, sweaters, pants (jeans, slacks, shorts), skirts, dresses, jackets,
+  coats, robes, pajamas, socks, shoes (sneakers, boots, sandals, heels),
+  hats (cap, beanie, fedora, sun hat), helmets (bike, construction, knight's), gloves, scarves, ties,
+  armor, robot panels.
+- styles: solid colors, stripes, plaid, checks, polka dots, florals and other
+  procedural patterns, printed logos (procedural only), and textures and fabrics (§ textiles)
+  such as denim, knit, fleece, leather, silk, corduroy.
+- fit and state: tight, loose, baggy, rolled-up sleeves, untucked, unzipped,
+  wet, wrinkled, muddy.
+- Layers over body regions of a body plan, with pose-driven folds.
 
 **Hair, fur and feathers**
-- hair styles (short, long, curly, ponytail…), color, fur (llama wool),
+- hair (length, curl, color), fur,
   feathers (chickens), alien filaments.
 - Curve primitives with a hair BSDF (later), shells for short fur, card
   geometry for feathers.
@@ -215,10 +362,39 @@ entry notes the technique that probably backs it.
 - **Text on signs** needs a font. To keep "no downloaded assets", the plan is
   a small stroke or outline font defined in code.
 
+- driveways (concrete, gravel, pavers; oil stains, cracks with weeds),
+  garages, fences (picket, chain link, split rail, wrought iron, privacy
+  boards; gates; following terrain), walls, hedges, sheds, decks, patios.
+- vehicles in more detail: sedans, SUVs, pickups, vans, sports cars, taxis,
+  buses; doors, windows (open or closed), interiors with seats, dashboard and
+  steering wheel (needed for people in cars), states such as parked, moving
+  (motion is still a pose: wheels turned, slight blur later), lights on,
+  dirty, wet.
+
+**Outdoor spaces** (scene types)
+- yard, garden, park, street, driveway, parking lot, plaza, beach, forest,
+  field, farm, mountainside, desert, alien plain, rooftop. Each supplies
+  ground, typical objects, sky and lighting defaults, and scale.
+
 **Interiors**
-- rooms (walls, floor, ceiling, baseboards), windows, blinds, doors,
-  stairs, furniture (desk, chair, bed, shelf, couch), electronics (monitor,
-  keyboard, mouse, lamp), books, mugs, plants in pots.
+- rooms as a scene type: walls, floor, ceiling, baseboards, windows, blinds,
+  doors, stairs, with room presets (office, bedroom, living room, kitchen,
+  bathroom, garage, classroom, warehouse) that supply typical furniture.
+- describing a room's aspects: dimensions ("a small 3 by 4 meter room",
+  "high ceilings"), wall finishes (painted, wallpaper, wood paneling, brick,
+  tile), floor (carpet, hardwood, tile, concrete), ceiling (flat, beamed,
+  sloped, drop ceiling), trim and moldings, which wall the windows and doors are on,
+  light fixtures, clutter level ("tidy", "messy"), age and wear ("worn",
+  "freshly painted"), and the light at a time of day.
+- buildings from outside and in: storeys, roof shape, facade materials,
+  windows lit or dark, doors, porches, storefronts with signs; a building
+  can be entered, so its rooms connect to its exterior.
+- furniture: chairs (office, dining, armchair, folding, stool), beds (single,
+  double, bunk; frame, mattress, sheets, duvet, pillows), couches, desks,
+  tables, shelves, dressers, nightstands.
+- electronics: televisions (screen as an emissive texture, on or off, with
+  reflections when off), monitors, keyboards, mice, lamps, phones, speakers.
+- small things: books, mugs, plants in pots, rugs, pictures on walls, curtains.
 
 **Creatures and characters**: see §5. Body plans plus species presets:
 humans, robots, chickens, llamas, imaginary creatures.
@@ -232,6 +408,62 @@ humans, robots, chickens, llamas, imaginary creatures.
   field", "looking up at", lens and focus.
 - Mood and lighting language: "moody", "warm", "harsh noon light", "overcast
   and soft". These map to lighting presets.
+
+## 5a-ii. Future research topics
+
+Not now; come back to these when the relevant milestones arrive.
+
+- **Typical spacing and arrangement**: how real things sit relative to each other.
+  Still-life objects overlap and stagger, never in a neat row. Cars park about
+  0.5–1 m from the curb with set gaps. Furniture keeps walkways about 90 cm wide.
+  Mugs sit within reach of a keyboard. People keep personal distances (about
+  0.5 m intimate, 1.2 m social, more among strangers) and orient toward
+  what they're doing or who they're with. Families and friends cluster, while
+  strangers spread out. These become placement priors for scene types and relations (M2, M6, M7).
+- **Body language and emotion** cues for posture and gesture (M7).
+- **Procedural anatomy** for detailed figures without downloaded assets (M7).
+
+## 5a-iii. Stretch goals: famous paintings as scenes
+
+Raytraced interpretations of well-known paintings, written mostly in prose
+in our own words and rendered by the system with no reference images. They test the
+whole stack at once: composition, lighting mood, architecture, figures and
+style. Each is an example file that grows as the vocabulary grows.
+
+- **Edward Hopper, *Nighthawks* (1942)**: a corner diner at night seen
+  through a large curved window, fluorescent light spilling onto an empty
+  street, figures at the counter, a dark storefront across the street. Tests
+  interiors seen through glass, artificial light at night, figures sitting
+  and leaning, and a quiet mood. (`examples/21_night_diner.yml`)
+- **Vincent van Gogh, *The Starry Night* (1889)**: a swirling night sky over
+  a village with a church spire, a flame-like cypress in the foreground,
+  rolling hills, a crescent moon and haloed stars. Tests stylized rendering:
+  brushstroke-like surface patterns, flow fields for the swirls, glowing
+  halos, and `style: painterly`. (`examples/22_swirling_night.yml`)
+- **M. C. Escher, *Waterfall* (1961)**: an impossible aqueduct whose water
+  flows down and away and yet arrives back at the top of the waterfall that
+  drives a wheel, on towers topped with compound polyhedra. Tests impossible
+  geometry (Penrose-triangle construction that only closes from one camera
+  position), polyhedra, stone and water. (`examples/23_impossible_waterfall.yml`)
+
+**Later: oil-painting styles.** After *Nighthawks*, the painted styles become
+their own track: painted versions of 3D scenes that keep physically good
+lighting. Light transport stays physical, and the painting happens as a
+stylization stage driven by the scene's own data (surface normals, depth,
+object IDs, light direction): brushstrokes oriented along surface flow, color
+quantized into a painter's palette, edges softened or kept. Van Gogh (thick
+impasto, swirling directional strokes) and Monet (broken color, small
+dabs, light and atmosphere over edges) are the first two to research,
+then Seurat (pointillism: the image built from dots of pure color that mix in
+the eye, a natural fit for a spectral renderer). Others can follow. Research first, per the §5a rule. No neural style
+transfer: strokes and palettes are code.
+
+**Voxel style.** A non-painterly rendering style: the scene rebuilt from
+cubes on a grid at a chosen resolution ("voxel style, 5 cm blocks"), each
+block taking its color and material from the surface or volume it replaces,
+still lit and reflected physically. It can be a style for the whole image or a
+per-object look ("a voxel tree"). Ray traversal over a sparse grid (DDA) keeps
+it fast. Research first, like the painted styles.
 
 ## 5b. Camera
 
@@ -296,6 +528,8 @@ Physically based light transport, upgraded as scenes demand it:
 |---|---|---|
 | M0 | Core spectral path tracer, PNG output, demo scenes | renderer works ✅ |
 | M1 | Structured YAML → render scene (`tracer-scene`), report, `tracer explain` | middle representation ✅ |
+| M1.5 | Structured vocabulary: yaw/pitch/roll and transforms, more primitives, CSG, material keys, `define:` for materials and grouped objects; closest-match words; `tracer wishlist` | people can skip the language entirely ✅ |
+| M1.6 | Image quality: next-event estimation with multiple importance sampling, emissive-shape sampling, GGX microfacets, better sampling patterns, firefly control; keep the fast low-resolution draft mode for tests | renders are clean, not grainy |
 | M2 | Coordinates, grids, units, relative placement in prose | parser, constraints |
 | M3 | Lexicon, report, placeholders, golden tests | the growth loop |
 | M4 | Materials, environment, sky and sun, interiors basics | adjectives change appearance |

@@ -164,3 +164,240 @@ pub fn onb(n: Vec3) -> (Vec3, Vec3) {
         Vec3::new(b, sign + n.y * n.y * a, -n.y),
     )
 }
+
+/// 3×3 matrix, row-major.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mat3 {
+    pub rows: [Vec3; 3],
+}
+
+impl Mat3 {
+    pub const IDENTITY: Mat3 = Mat3 {
+        rows: [
+            Vec3::new(1.0, 0.0, 0.0),
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ],
+    };
+
+    pub fn from_cols(a: Vec3, b: Vec3, c: Vec3) -> Mat3 {
+        Mat3 {
+            rows: [
+                Vec3::new(a.x, b.x, c.x),
+                Vec3::new(a.y, b.y, c.y),
+                Vec3::new(a.z, b.z, c.z),
+            ],
+        }
+    }
+
+    pub fn col(&self, i: usize) -> Vec3 {
+        Vec3::new(self.rows[0][i], self.rows[1][i], self.rows[2][i])
+    }
+
+    pub fn scale(s: Vec3) -> Mat3 {
+        Mat3::from_cols(
+            Vec3::new(s.x, 0.0, 0.0),
+            Vec3::new(0.0, s.y, 0.0),
+            Vec3::new(0.0, 0.0, s.z),
+        )
+    }
+
+    /// Right-handed rotation about +x, in degrees.
+    pub fn rot_x(deg: f64) -> Mat3 {
+        let (s, c) = deg.to_radians().sin_cos();
+        Mat3 {
+            rows: [
+                Vec3::new(1.0, 0.0, 0.0),
+                Vec3::new(0.0, c, -s),
+                Vec3::new(0.0, s, c),
+            ],
+        }
+    }
+
+    pub fn rot_y(deg: f64) -> Mat3 {
+        let (s, c) = deg.to_radians().sin_cos();
+        Mat3 {
+            rows: [
+                Vec3::new(c, 0.0, s),
+                Vec3::new(0.0, 1.0, 0.0),
+                Vec3::new(-s, 0.0, c),
+            ],
+        }
+    }
+
+    pub fn rot_z(deg: f64) -> Mat3 {
+        let (s, c) = deg.to_radians().sin_cos();
+        Mat3 {
+            rows: [
+                Vec3::new(c, -s, 0.0),
+                Vec3::new(s, c, 0.0),
+                Vec3::new(0.0, 0.0, 1.0),
+            ],
+        }
+    }
+
+    /// Orientation of an object whose front is +z and top is +y, in degrees:
+    /// yaw turns it left (counter-clockwise seen from above), pitch tips its
+    /// front up, roll lowers its right side. Applied roll, then pitch, then yaw.
+    pub fn yaw_pitch_roll(yaw: f64, pitch: f64, roll: f64) -> Mat3 {
+        Mat3::rot_y(yaw) * Mat3::rot_x(-pitch) * Mat3::rot_z(roll)
+    }
+
+    /// Rotations about the world X, then Y, then Z axes (POV-Ray order).
+    pub fn xyz_degrees(a: Vec3) -> Mat3 {
+        Mat3::rot_z(a.z) * Mat3::rot_y(a.y) * Mat3::rot_x(a.x)
+    }
+
+    pub fn transpose(&self) -> Mat3 {
+        Mat3::from_cols(self.rows[0], self.rows[1], self.rows[2])
+    }
+
+    pub fn determinant(&self) -> f64 {
+        self.rows[0].dot(self.rows[1].cross(self.rows[2]))
+    }
+
+    pub fn inverse(&self) -> Option<Mat3> {
+        let det = self.determinant();
+        if det.abs() < 1e-14 {
+            return None;
+        }
+        let [r0, r1, r2] = self.rows;
+        let m = Mat3::from_cols(r1.cross(r2), r2.cross(r0), r0.cross(r1));
+        Some(Mat3 {
+            rows: m.rows.map(|r| r / det),
+        })
+    }
+}
+
+impl Mul<Vec3> for Mat3 {
+    type Output = Vec3;
+    fn mul(self, v: Vec3) -> Vec3 {
+        Vec3::new(
+            self.rows[0].dot(v),
+            self.rows[1].dot(v),
+            self.rows[2].dot(v),
+        )
+    }
+}
+
+impl Mul for Mat3 {
+    type Output = Mat3;
+    fn mul(self, o: Mat3) -> Mat3 {
+        Mat3::from_cols(self * o.col(0), self * o.col(1), self * o.col(2))
+    }
+}
+
+/// Affine transform: `world = linear * local + translation`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transform {
+    pub linear: Mat3,
+    pub inverse: Mat3,
+    pub translation: Vec3,
+}
+
+impl Transform {
+    pub const IDENTITY: Transform = Transform {
+        linear: Mat3::IDENTITY,
+        inverse: Mat3::IDENTITY,
+        translation: Vec3::ZERO,
+    };
+
+    /// `None` when `linear` can't be inverted (a zero scale).
+    pub fn new(linear: Mat3, translation: Vec3) -> Option<Transform> {
+        Some(Transform {
+            linear,
+            inverse: linear.inverse()?,
+            translation,
+        })
+    }
+
+    pub fn translate(t: Vec3) -> Transform {
+        Transform {
+            translation: t,
+            ..Transform::IDENTITY
+        }
+    }
+
+    pub fn is_translation_only(&self) -> bool {
+        self.linear == Mat3::IDENTITY
+    }
+
+    pub fn point_to_world(&self, p: Vec3) -> Vec3 {
+        self.linear * p + self.translation
+    }
+
+    pub fn point_to_local(&self, p: Vec3) -> Vec3 {
+        self.inverse * (p - self.translation)
+    }
+
+    pub fn vector_to_local(&self, v: Vec3) -> Vec3 {
+        self.inverse * v
+    }
+
+    pub fn normal_to_world(&self, n: Vec3) -> Vec3 {
+        (self.inverse.transpose() * n).normalized()
+    }
+
+    /// Applies `self` first, then `outer`.
+    pub fn then(&self, outer: &Transform) -> Transform {
+        Transform {
+            linear: outer.linear * self.linear,
+            inverse: self.inverse * outer.inverse,
+            translation: outer.linear * self.translation + outer.translation,
+        }
+    }
+
+    /// Smallest axis stretch; distances shrink by at most this factor.
+    pub fn min_scale(&self) -> f64 {
+        (0..3)
+            .map(|i| self.linear.col(i).length())
+            .fold(f64::INFINITY, f64::min)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Vec3, b: Vec3) -> bool {
+        (a - b).length() < 1e-9
+    }
+
+    #[test]
+    fn rotation_conventions() {
+        let front = Vec3::new(0.0, 0.0, 1.0);
+        // Yaw turns the front toward +x (left, for an object facing +z).
+        assert!(close(
+            Mat3::yaw_pitch_roll(90.0, 0.0, 0.0) * front,
+            Vec3::new(1.0, 0.0, 0.0)
+        ));
+        // Pitch tips the front up.
+        assert!(close(
+            Mat3::yaw_pitch_roll(0.0, 90.0, 0.0) * front,
+            Vec3::new(0.0, 1.0, 0.0)
+        ));
+        // Roll lowers the right side (-x for an object facing +z).
+        let right = Vec3::new(-1.0, 0.0, 0.0);
+        assert!(close(
+            Mat3::yaw_pitch_roll(0.0, 0.0, 90.0) * right,
+            Vec3::new(0.0, -1.0, 0.0)
+        ));
+    }
+
+    #[test]
+    fn inverse_and_compose() {
+        let m = Mat3::yaw_pitch_roll(30.0, -20.0, 10.0) * Mat3::scale(Vec3::new(1.0, 2.0, 3.0));
+        let inv = m.inverse().unwrap();
+        let p = Vec3::new(0.3, -1.2, 2.5);
+        assert!(close(inv * (m * p), p));
+        let a = Transform::new(m, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+        let b = Transform::new(Mat3::rot_z(45.0), Vec3::new(-4.0, 0.0, 1.0)).unwrap();
+        let ab = a.then(&b);
+        assert!(close(
+            ab.point_to_world(p),
+            b.point_to_world(a.point_to_world(p))
+        ));
+        assert!(close(ab.point_to_local(ab.point_to_world(p)), p));
+        assert!(Transform::new(Mat3::scale(Vec3::new(1.0, 0.0, 1.0)), Vec3::ZERO).is_none());
+    }
+}

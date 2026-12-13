@@ -25,6 +25,53 @@ pub enum Spectrum {
         width_nm: f64,
     },
     Scaled(Box<Spectrum>, f64),
+    /// Emission lines (center nm, relative strength), each a Gaussian
+    /// `width_nm` wide. Real lines are far narrower; a few nm keeps noise down.
+    Lines {
+        lines: Vec<(f64, f64)>,
+        width_nm: f64,
+    },
+}
+
+/// Gas-discharge lamps by name: neon, sodium, mercury (also argon tubes,
+/// which glow blue from their mercury content).
+pub fn gas(name: &str) -> Option<Spectrum> {
+    let lines: &[(f64, f64)] = match name {
+        "neon" => &[
+            (585.2, 1.0),
+            (588.2, 0.5),
+            (594.5, 0.5),
+            (603.0, 0.3),
+            (607.4, 0.5),
+            (609.6, 0.5),
+            (614.3, 0.6),
+            (616.4, 0.4),
+            (621.7, 0.4),
+            (626.6, 0.5),
+            (633.4, 0.6),
+            (638.3, 0.6),
+            (640.2, 1.0),
+            (650.6, 0.8),
+            (659.9, 0.5),
+            (667.8, 0.4),
+            (671.7, 0.4),
+            (692.9, 1.0),
+            (703.2, 0.9),
+        ],
+        "sodium" => &[(589.0, 1.0), (589.6, 0.5)],
+        "mercury" | "argon" => &[
+            (404.7, 0.3),
+            (435.8, 0.8),
+            (546.1, 1.0),
+            (577.0, 0.4),
+            (579.1, 0.4),
+        ],
+        _ => return None,
+    };
+    Some(Spectrum::Lines {
+        lines: lines.to_vec(),
+        width_nm: 4.0,
+    })
 }
 
 impl Spectrum {
@@ -44,6 +91,13 @@ impl Spectrum {
                 (-0.5 * t * t).exp()
             }
             Spectrum::Scaled(s, k) => s.eval(l) * k,
+            Spectrum::Lines { lines, width_nm } => lines
+                .iter()
+                .map(|&(c, w)| {
+                    let t = (l - c) / width_nm;
+                    w * (-0.5 * t * t).exp()
+                })
+                .sum(),
         }
     }
 
@@ -160,6 +214,17 @@ pub enum Ior {
 }
 
 impl Ior {
+    /// From the refractive index at 587.6 nm and the Abbe number (lower means
+    /// more dispersion), as glass catalogs and OpenPBR specify it.
+    pub fn from_abbe(n_d: f64, abbe: f64) -> Ior {
+        // n_F − n_C = (n_d − 1) / V, and for Cauchy n_F − n_C = B (1/0.4861² − 1/0.6563²).
+        let b = (n_d - 1.0) / (abbe * (1.0 / 0.4861f64.powi(2) - 1.0 / 0.6563f64.powi(2)));
+        Ior::Cauchy {
+            a: n_d - b / 0.5876f64.powi(2),
+            b,
+        }
+    }
+
     pub const WATER: Ior = Ior::Cauchy {
         a: 1.3199,
         b: 0.004_05,
@@ -234,10 +299,28 @@ mod tests {
     }
 
     #[test]
+    fn gas_lamps_have_their_colors() {
+        let c = ColorPipeline::new();
+        let neon = c.spectrum_to_rgb(&gas("neon").unwrap());
+        assert!(neon.x > neon.y * 2.0 && neon.x > neon.z * 2.0, "{neon:?}");
+        let sodium = c.spectrum_to_rgb(&gas("sodium").unwrap());
+        assert!(
+            sodium.x > sodium.z * 3.0 && sodium.y > sodium.z * 3.0,
+            "{sodium:?}"
+        );
+        assert!(gas("kryptonite").is_none());
+    }
+
+    #[test]
     fn dispersion_bends_blue_more() {
         for ior in [Ior::WATER, Ior::ICE, Ior::GLASS, Ior::FLINT, Ior::DIAMOND] {
             assert!(ior.at(420.0) > ior.at(680.0));
         }
         assert!((Ior::GLASS.at(587.6) - 1.517).abs() < 0.005);
+        // BK7: n_d 1.5168, Abbe 64.17.
+        let bk7 = Ior::from_abbe(1.5168, 64.17);
+        assert!((bk7.at(587.6) - 1.5168).abs() < 1e-4);
+        let spread = bk7.at(486.1) - bk7.at(656.3);
+        assert!((spread - 0.5168 / 64.17).abs() < 1e-6);
     }
 }

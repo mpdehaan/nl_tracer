@@ -15,12 +15,14 @@ pub mod output;
 pub mod render;
 pub mod rng;
 pub mod scene;
+pub mod sdf;
 pub mod spectrum;
 
 pub use camera::CameraSpec;
 pub use geometry::Shape;
 pub use material::{Material, Texture};
-pub use math::Vec3;
+pub use math::{Mat3, Transform, Vec3};
 pub use render::{Image, RenderSettings, render};
 pub use scene::{Scene, Sky};
+pub use sdf::Sdf;
 pub use spectrum::{Ior, Spectrum};

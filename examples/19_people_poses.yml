@@ -1,0 +1,20 @@
+# People in different poses, using furniture and a car. Mixes prose with exact keys.
+scene: |
+  A suburban driveway on a sunny afternoon, next to a white picket fence.
+  A woman sits in the driver's seat of a parked silver sedan with the door open,
+  one hand on the wheel, talking to a man standing beside the car who is pointing
+  down the street.
+  A teenager runs across the lawn behind them, and a small child lies on a
+  blanket in the grass, looking at the sky.
+  Through the front window of the house you can see a television that is on
+  and a couch with a cat asleep on it.
+details:
+  - The man wears a gray hoodie; the woman has sunglasses pushed up on her head.
+  - The driveway is concrete with a few cracks and an oil stain.
+objects:
+  - name: walker
+    is: a stylized mannequin walking
+    at: [3, 2]
+    facing: camera
+render:
+  style: realistic

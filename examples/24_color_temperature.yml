@@ -1,0 +1,21 @@
+# The renderer's color-temperature demo, as a scene file. Eight glowing
+# spheres from candle flame (1500 K) to blue sky (12000 K), in a dark room.
+# Same image as `tracer render --demo blackbody`, give or take framing.
+objects:
+  - { name: wall, is: matte light gray box, size: [12, 3, 0.2], at: [0, -1.9] }
+  - { name: candle,   is: glowing sphere, temperature: 1500 K,  glow: 0.9, diameter: 0.6, at: [-3.5, 0.35, 0] }
+  - { name: match,    is: glowing sphere, temperature: 2000 K,  glow: 0.9, diameter: 0.6, at: [-2.5, 0.35, 0] }
+  - { name: bulb,     is: glowing sphere, temperature: 2700 K,  glow: 0.9, diameter: 0.6, at: [-1.5, 0.35, 0] }
+  - { name: halogen,  is: glowing sphere, temperature: 3500 K,  glow: 0.9, diameter: 0.6, at: [-0.5, 0.35, 0] }
+  - { name: daylight, is: glowing sphere, temperature: 5000 K,  glow: 0.9, diameter: 0.6, at: [0.5, 0.35, 0] }
+  - { name: noon,     is: glowing sphere, temperature: 6500 K,  glow: 0.9, diameter: 0.6, at: [1.5, 0.35, 0] }
+  - { name: overcast, is: glowing sphere, temperature: 9000 K,  glow: 0.9, diameter: 0.6, at: [2.5, 0.35, 0] }
+  - { name: blue sky, is: glowing sphere, temperature: 12000 K, glow: 0.9, diameter: 0.6, at: [3.5, 0.35, 0] }
+camera:
+  position: [0, 2.2, 9.5]
+  look_at: [0, 0.3, 0]
+  lens: 35mm
+ground: { color: gray, checker: true }
+sky: none
+render:
+  samples: 256

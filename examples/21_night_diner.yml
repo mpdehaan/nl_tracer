@@ -1,0 +1,34 @@
+# Stretch goal: a raytraced interpretation of Edward Hopper's "Nighthawks"
+# (1942), from a prose description only, with no reference image.
+scene: |
+  Late at night on an empty city street corner, an all-night diner glows
+  from inside. Its front is one long sweep of curved plate glass that wraps
+  around the corner, so we see straight into the bright interior from the
+  dark sidewalk across the street.
+
+  Inside, a pale yellow-green fluorescent light floods everything. A long
+  wooden counter with a cherry-red top curves along the window. Two large
+  stainless-steel coffee urns stand at the far end. A man in a white jacket
+  and white paper cap, the counterman, leans down behind the counter as if
+  reaching for something.
+
+  Three customers sit on round stools at the counter. A man in a dark suit
+  and gray fedora sits beside a woman in a red dress with auburn hair; their
+  hands almost touch, and she is looking at something in her hand. Another
+  man in a dark suit and hat sits alone with his back to us, slightly
+  hunched. Nobody is talking.
+
+  The light from the diner falls out through the glass in a sharp wedge
+  across the sidewalk and the street. Across the street, behind the diner,
+  is a row of dark brick shop fronts with green trim and empty display
+  windows, one of them faintly lit by the diner's light. Above the diner
+  is a long sign reading PHILLIES with a cigar painted on it.
+
+  The mood is quiet and lonely. There is no door visible on our side.
+details:
+  - The street is clean and dry, nearly empty, and the city beyond is dark.
+  - The colors are flat and saturated, deep greens, red, yellow, dark teal.
+camera: from the sidewalk across the street, at standing eye level, looking slightly up at the corner of the diner, wide enough to show the whole window and the dark shops behind
+render:
+  style: realistic
+  seed: 1942
