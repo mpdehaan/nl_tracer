@@ -1,0 +1,38 @@
+# tracer: a physically based renderer driven by natural-language scene files
+# Copyright (C) 2026  Michael DeHaan
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# What it does: the commands of tracer's development, which Claude and the
+# development tools run: the check, the tests and the push. It takes in
+# Makefile, so every target of both is run from here: `make -f Makefile.dev`
+# alone lists them. A task made of other tasks lists them as prerequisites,
+# which make runs in order; development/scripts/ holds how a single task is done.
+
+include Makefile
+
+.DEFAULT_GOAL := targets
+
+.PHONY: targets fmt lint test check loc on-main push
+
+targets:  ## list the targets of both makefiles
+	@grep -hE '^[a-z-]+:.*## ' Makefile Makefile.dev | sed 's/:.*## /\t/'
+
+fmt:  ## format the Rust
+	$(CARGO) fmt
+
+lint:  ## clippy on every crate and test, warnings as errors
+	$(CARGO) clippy --all-targets --quiet -- -D warnings
+
+test:  ## every crate's tests
+	$(CARGO) test --workspace --quiet
+
+check: fmt lint test drafts  ## the check before a commit: format, lints, tests, a draft of every example
+
+loc:  ## list the lines of Rust in each crate, counted by tokei (offered for install where missing)
+	sh development/scripts/lines_of_code.sh
+
+on-main:
+	@test "$$(git rev-parse --abbrev-ref HEAD)" = main || { echo 'not pushed: only main is pushed' >&2; exit 1; }
+
+push: on-main check  ## run the check, then push main to origin
+	git push origin main
