@@ -1,0 +1,9 @@
+# Example 30 said completely, with a unit the speaker defines.
+scene: |
+  Stairs built from blocks on a cream floor. One unit is 20 centimeters.
+  Step one, on the left, is a red block 1 unit wide, 1 unit tall and 2 units deep.
+  Step two, to the right of step one, is a blue block 1 by 1 by 2 units.
+  A yellow cube 1 unit on a side is on the front of the blue block, and a white cube 1 unit on a side is on the back of it.
+  Step three, to the right of step two, is a green block 1 by 2 by 2 units, with an orange block 1 by 1 by 2 units on top.
+  Step four, to the right of step three, is a purple block 1 by 3 by 2 units.
+  A pink cube 1 unit on a side is on the front of the purple block, and a light blue cube 1 unit on a side is on the back of it.

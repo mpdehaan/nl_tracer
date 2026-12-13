@@ -16,9 +16,11 @@
 //!    group, the rest to the nearest thing named before it.
 
 mod patterns;
+mod size;
 mod words;
 
 use patterns::{Amount, Cell, Fact, Found, Gap, Named, Place, Target};
+use size::Extent;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 use tracer_scene::Understanding;
@@ -26,7 +28,7 @@ use tracer_scene::load::TYPICAL_SIZE;
 use tracer_scene::phrase::{self, ShapeWord};
 use tracer_scene::relation::{Beside, Side};
 use tracer_scene::report::{Kind, Report};
-use tracer_scene::scene_file::{At, Camera, CellChange as CellKeys, Grid, Look, Object};
+use tracer_scene::scene_file::{At, Camera, CellChange as CellKeys, Grid, Look, Object, Size};
 use tracer_scene::{color, units};
 use words::Token;
 
@@ -194,6 +196,13 @@ const MIDDLE: &[&str] = &["middle", "center", "central"];
 /// Pronouns for the last thing named, and for the last group.
 const IT: &[&str] = &["it", "its", "which", "one"];
 
+/// Words that pick one of several things in order: "the first step", "the
+/// next piece". Each names a thing of its own.
+const ORDINAL: &[&str] = &[
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+    "next", "lowest", "highest", "tallest", "shortest",
+];
+
 /// Nouns that name a thing only by what it is like ("the blue piece"): they
 /// point to the thing those words describe.
 const GENERIC: &[&str] = &["piece", "thing", "object", "part", "shape"];
@@ -248,6 +257,12 @@ struct Draft {
     beside: Option<(Side, Referent, Option<By>)>,
     /// Resting on another thing.
     on: Option<Referent>,
+    /// Where on that thing's top: "front", "back left".
+    region: Option<&'static str>,
+    /// Its width, height and depth as said.
+    extent: Extent,
+    /// The ordinal that named it: "first", "next".
+    ordinal: Option<String>,
     /// Said of every thing of its kind ("all blocks are glossy", "made of
     /// wooden blocks"), not a thing of its own: its words go to each of them.
     every: bool,
@@ -288,6 +303,8 @@ struct Reader<'r> {
     /// Whether the sentence being read lays things out (a grid's shape,
     /// spacing or colors): its plurals are the grid's members.
     grid_said: bool,
+    /// The length one unit stands for, when the speaker says.
+    unit: Option<f64>,
     unread: Vec<(String, String)>,
     r: &'r mut Report,
 }
@@ -310,6 +327,7 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
         focus: None,
         earlier_focus: None,
         grid_said: false,
+        unit: None,
         unread: Vec::new(),
         r,
     };
@@ -397,7 +415,8 @@ impl Reader<'_> {
         let mut used = vec![false; tokens.len()];
         let mut facts = patterns::find(tokens, &mut used);
         self.grid_said = facts.iter().any(|f| f.fact.is_layout());
-        let mentions = self.mentions(here, tokens, &mut used, &mut facts);
+        let mut mentions = self.mentions(here, tokens, &mut used, &mut facts);
+        self.identify(tokens, &used, &mut mentions);
         if mentions.is_empty() && facts.is_empty() {
             self.r
                 .push(Kind::Unknown, here, format!("not understood: \"{text}\""));
@@ -547,6 +566,59 @@ impl Reader<'_> {
         out
     }
 
+    /// "The lowest step is a red rectangle": a thing said to be a newly
+    /// introduced one is that one thing; the new one's words join it.
+    fn identify(&mut self, tokens: &[Token], used: &[bool], mentions: &mut Vec<Mention>) {
+        let mut k = 1;
+        while k < mentions.len() {
+            let (a, b) = (mentions[k - 1].referent, mentions[k].referent);
+            if mentions[k - 1].end > mentions[k].start {
+                k += 1;
+                continue;
+            }
+            let between = &tokens[mentions[k - 1].end..mentions[k].start];
+            let says_is = between
+                .iter()
+                .any(|t| matches!(t, Token::Word { stem, .. } if stem == "be"))
+                && (mentions[k - 1].end..mentions[k].start)
+                    .all(|i| (used[i] || is_noise(&tokens[i])) && tokens[i] != Token::Comma);
+            let (Referent::Draft(x), Referent::Draft(y)) = (a, b) else {
+                k += 1;
+                continue;
+            };
+            let introduced = y == self.drafts.len() - 1
+                && y != x
+                && self.drafts[y].group.is_none()
+                && !self.drafts[y].every
+                && self.drafts[x].group.is_none()
+                && tokens[mentions[k].start..mentions[k].end]
+                    .iter()
+                    .any(|t| matches!(t.text(), Some("a" | "an")));
+            if !(says_is && introduced) {
+                k += 1;
+                continue;
+            }
+            let new = self.drafts.pop().expect("y is the last draft");
+            let thing = &mut self.drafts[x];
+            if noun_kind(&thing.noun) == NounKind::Generic || thing.noun.is_empty() {
+                thing.noun = new.noun;
+            }
+            for w in &new.words {
+                thing.describe(w);
+            }
+            thing.size = thing.size.or(new.size);
+            thing.scale = thing.scale.or(new.scale);
+            thing.extent.merge(new.extent);
+            mentions.remove(k);
+            for m in mentions.iter_mut().filter(|m| m.referent == b) {
+                m.referent = a;
+            }
+            if self.focus == Some(b) {
+                self.focus = Some(a);
+            }
+        }
+    }
+
     /// What a noun refers to: a thing met before, a member of a group, or a
     /// new thing.
     fn resolve(
@@ -562,8 +634,13 @@ impl Reader<'_> {
         // "a cube", "another cube", "twenty-five spheres" bring in something
         // new; "the cube", "the whole grid" or a bare "cube" (in notes) point
         // to one already met, when there is one.
+        let ordinal = words
+            .iter()
+            .find(|w| ORDINAL.contains(w))
+            .map(|w| w.to_string());
         let introduces = words.iter().any(|w| matches!(*w, "a" | "an" | "another"))
-            || modifiers.iter().any(|t| matches!(t, Token::Number(_)));
+            || modifiers.iter().any(|t| matches!(t, Token::Number(_)))
+            || ordinal.is_some();
         let members = words.iter().any(|w| MEMBERS.contains(w));
         let middle = words.iter().any(|w| MIDDLE.contains(w));
         let count = modifiers.iter().find_map(|t| {
@@ -574,6 +651,15 @@ impl Reader<'_> {
             }
         });
         let noun = singular(text);
+        // "the third step" again: the thing that ordinal named.
+        if let Some(o) = &ordinal
+            && let Some(d) = self
+                .drafts
+                .iter()
+                .rposition(|d| d.ordinal.as_ref() == Some(o) && same_kind(&d.noun, &noun))
+        {
+            return Referent::Draft(d);
+        }
         let cell = match cell_fact {
             Some(Fact::Cell(c)) => Some(*c),
             _ if middle => Some(Cell::Center),
@@ -661,17 +747,17 @@ impl Reader<'_> {
         {
             return Referent::Draft(d);
         }
-        // A plural with no number and no grid: every thing of that kind.
-        if plural && count.is_none() && !self.grid_said {
-            let d = self.add(here, noun, None);
-            self.drafts[d].every = true;
-            return Referent::Draft(d);
-        }
-        let group = (plural || count.is_some_and(|n| n > 1.0)).then(|| Group {
+        // A plural with no number and no grid ("wooden blocks", "all blocks")
+        // speaks of every thing of that kind, not of a group of its own.
+        let every = plural && count.is_none() && !self.grid_said;
+        let group = (!every && (plural || count.is_some_and(|n| n > 1.0))).then(|| Group {
             count: count.map(|n| n as usize),
             ..Group::default()
         });
-        Referent::Draft(self.add(here, noun, group))
+        let d = self.add(here, noun, group);
+        self.drafts[d].every = every;
+        self.drafts[d].ordinal = ordinal;
+        Referent::Draft(d)
     }
 
     fn add(&mut self, here: &str, noun: String, group: Option<Group>) -> usize {
@@ -685,7 +771,10 @@ impl Reader<'_> {
             relative: None,
             beside: None,
             on: None,
+            region: None,
             every: false,
+            extent: Extent::default(),
+            ordinal: None,
             group,
         });
         self.drafts.len() - 1
@@ -697,6 +786,10 @@ impl Reader<'_> {
     fn refer(&self, named: &Named, start: usize, mentions: &[Mention]) -> Option<Referent> {
         let is_thing = |r: &Referent| matches!(r, Referent::Draft(_) | Referent::Cell(..));
         match noun_kind(&named.noun) {
+            // "the red one": the thing those words describe.
+            NounKind::It if !named.words.is_empty() => {
+                self.described_by(&named.words).map(Referent::Draft)
+            }
             NounKind::It => mentions
                 .iter()
                 .rev()
@@ -709,11 +802,14 @@ impl Reader<'_> {
         }
     }
 
-    /// The latest thing all these describing words describe.
+    /// The latest single thing all these describing words describe.
     fn described_by(&self, words: &[String]) -> Option<usize> {
-        self.drafts
-            .iter()
-            .rposition(|d| d.group.is_none() && words.iter().all(|w| d.words.contains(w)))
+        if words.is_empty() {
+            return None;
+        }
+        self.drafts.iter().rposition(|d| {
+            d.group.is_none() && !d.every && words.iter().all(|w| d.words.contains(w))
+        })
     }
 
     /// The thing a comparison names: a grid cell described by its words ("the
@@ -1021,6 +1117,32 @@ impl Reader<'_> {
                     _ => self.not_understood(here, &tokens[f.start..f.end]),
                 }
             }
+            Fact::Unit(m) => self.unit = Some(*m),
+            Fact::Region(word, than) => {
+                let support = match than {
+                    Some(named) => match self.refer(named, f.start, mentions) {
+                        Some(found) => Some(found),
+                        None => return self.not_understood(here, &tokens[f.start..f.end]),
+                    },
+                    None => None,
+                };
+                let subject = self.target_of(f, tokens, used, mentions, |r| {
+                    matches!(r, Referent::Draft(_)) && Some(r) != support
+                });
+                let Some(Referent::Draft(d)) = subject else {
+                    return self.not_understood(here, &tokens[f.start..f.end]);
+                };
+                // "…, and a white cube sits at the back": on what the
+                // thing before it rests on.
+                let support = support.or_else(|| self.drafts[..d].iter().rev().find_map(|e| e.on));
+                self.drafts[d].region = Some(word);
+                if self.drafts[d].on.is_none() {
+                    self.drafts[d].on = support;
+                }
+            }
+            Fact::Dim(..) | Fact::Dims(_) | Fact::Ratio(..) | Fact::SameSize(_) => {
+                self.measure(here, f, mentions, tokens, used)
+            }
             // A cell no mention claimed: "in the middle of it is a grid".
             Fact::Cell(_) => self.not_understood(here, &tokens[f.start..f.end]),
         }
@@ -1059,6 +1181,51 @@ impl Reader<'_> {
                 _ => continue,
             }
             used[i] = true;
+        }
+    }
+
+    /// A thing's width, height or depth: as a length, in units, as times
+    /// another's or its own, or the same as another's.
+    fn measure(
+        &mut self,
+        here: &str,
+        f: &Found,
+        mentions: &[Mention],
+        tokens: &[Token],
+        used: &[bool],
+    ) {
+        let words = &tokens[f.start..f.end];
+        let other = match &f.fact {
+            Fact::Ratio(_, _, Some(named), _) | Fact::SameSize(Some(named)) => {
+                match self.refer(named, f.start, mentions) {
+                    Some(found) => Some(found),
+                    None => return self.not_understood(here, words),
+                }
+            }
+            _ => None,
+        };
+        let Some(Referent::Draft(d)) = self.target_of(f, tokens, used, mentions, |r| {
+            matches!(r, Referent::Draft(_)) && Some(r) != other
+        }) else {
+            return self.not_understood(here, words);
+        };
+        // "of the same size", with nothing named: as the thing before it.
+        let before = (0..d)
+            .rev()
+            .find(|&e| !self.drafts[e].every)
+            .map(Referent::Draft);
+        let extent = &mut self.drafts[d].extent;
+        match &f.fact {
+            Fact::Dim(axes, length) => extent.set(axes, *length),
+            Fact::Dims(units) => extent.set_all(*units),
+            Fact::Ratio(k, mine, _, theirs) => {
+                extent.set_times(*mine, *k, other.unwrap_or(Referent::Draft(d)), *theirs)
+            }
+            Fact::SameSize(_) => match other.or(before) {
+                Some(o) => extent.set_same_as(o),
+                None => self.not_understood(here, words),
+            },
+            _ => {}
         }
     }
 
@@ -1134,6 +1301,7 @@ impl Reader<'_> {
             ground,
             unread,
             understanding,
+            unit,
             r,
             ..
         } = self;
@@ -1144,12 +1312,34 @@ impl Reader<'_> {
             }
         }
         spread_to_every(&mut drafts, r);
+        let boxes = size::boxes(&drafts, unit);
         let names = names(&drafts);
         let objects = drafts
             .iter()
             .zip(&names)
-            .filter_map(|(d, name)| {
+            .zip(&boxes)
+            .filter_map(|((d, name), measured)| {
                 let (path, mut object) = draft_object(d, name, understanding, r)?;
+                if let Some([w, h, depth]) = *measured {
+                    object.size = Some(if w == h && h == depth {
+                        Size::Across(tidy(w))
+                    } else {
+                        Size::Box(tidy(w), tidy(h), tidy(depth))
+                    });
+                }
+                if let Some(word) = d.region {
+                    match d.on {
+                        Some(support) => {
+                            let under = name_of(&drafts, &names, support, understanding);
+                            object = object.on_at(&under, word);
+                        }
+                        None => r.push(
+                            Kind::Unknown,
+                            &d.path,
+                            format!("\"at the {word}\" of what: {name} rests on nothing named"),
+                        ),
+                    }
+                }
                 if let Some((side, other, by)) = d.beside {
                     let by = by.map(|by| match by {
                         By::Length(m) => tidy(m),
@@ -1161,7 +1351,7 @@ impl Reader<'_> {
                         by,
                     });
                 }
-                if let Some(support) = d.on {
+                if let (Some(support), None) = (d.on, d.region) {
                     object = object.on(&name_of(&drafts, &names, support, understanding));
                 }
                 Some((path, object))
@@ -1201,10 +1391,14 @@ impl Reader<'_> {
 /// of nothing described is reported.
 fn spread_to_every(drafts: &mut [Draft], r: &mut Report) {
     for e in 0..drafts.len() {
-        if !drafts[e].every || drafts[e].group.is_some() {
+        if !drafts[e].every {
             continue;
         }
-        let (kind, words) = (drafts[e].noun.clone(), drafts[e].words.clone());
+        let (kind, words, size) = (
+            drafts[e].noun.clone(),
+            drafts[e].words.clone(),
+            drafts[e].size,
+        );
         let mut any = false;
         for d in drafts
             .iter_mut()
@@ -1214,6 +1408,7 @@ fn spread_to_every(drafts: &mut [Draft], r: &mut Report) {
             for w in &words {
                 d.describe(w);
             }
+            d.size = d.size.or(size);
         }
         if !any {
             r.push(
@@ -1336,7 +1531,7 @@ fn draft_object(
         .collect::<Vec<_>>()
         .join(" ");
     let common = |o: Object| Object {
-        size: d.size.map(tracer_scene::scene_file::Size::Across),
+        size: d.size.map(Size::Across),
         at: d.at.as_ref().map(at),
         scale: d.scale,
         ..o
@@ -1488,6 +1683,7 @@ fn is_modifier(t: &Token) -> bool {
                 "a" | "an" | "another" | "the" | "this" | "that" | "these" | "those"
             ) || MEMBERS.contains(&text.as_str())
                 || MIDDLE.contains(&text.as_str())
+                || ORDINAL.contains(&text.as_str())
                 || is_look_word(text)
         }
         _ => false,
@@ -2024,6 +2220,126 @@ mod tests {
         let (reading, r) = read_text("A red stair step.");
         assert_eq!(reading.objects.len(), 1, "{r}");
         assert_eq!(key(&reading, "step", "is"), Some(&"red step".into()), "{r}");
+    }
+
+    #[test]
+    fn a_thing_said_to_be_a_new_one_is_one_thing() {
+        let (reading, r) = read_text("The lowest step is a red rectangle.");
+        assert_eq!(reading.objects.len(), 1, "{r}");
+        assert_eq!(key(&reading, "step", "is"), Some(&"red step".into()), "{r}");
+    }
+
+    #[test]
+    fn sizes_along_each_direction() {
+        let size = |n: &[f64]| Some(Node::nums(n));
+        for (text, want) in [
+            (
+                "A red block 20 cm wide, 20 cm tall and 40 cm deep.",
+                size(&[0.2, 0.2, 0.4]),
+            ),
+            (
+                "A red block 20 cm wide and tall and 40 cm deep.",
+                size(&[0.2, 0.2, 0.4]),
+            ),
+            (
+                "One unit is 20 cm. A red block 1 by 2 by 2 units.",
+                size(&[0.2, 0.4, 0.4]),
+            ),
+            (
+                "One unit is 20 cm. A red block 1 unit wide and three tall.",
+                size(&[0.2, 0.6, 0.2]),
+            ),
+            (
+                "One unit is 20 cm. A red block with a height of two.",
+                size(&[0.2, 0.4, 0.2]),
+            ),
+            (
+                "A red block 20 cm wide and tall and twice as deep as it is wide.",
+                size(&[0.2, 0.2, 0.4]),
+            ),
+        ] {
+            let (reading, r) = read_text(text);
+            assert_eq!(key(&reading, "block", "size"), want.as_ref(), "{text}\n{r}");
+        }
+        // Anything but a block given one length has it on every side.
+        let (reading, r) = read_text("A sphere 40 cm wide.");
+        assert_eq!(key(&reading, "sphere", "size"), Some(&num(0.4)), "{r}");
+        // With no unit said, a unit is a cube's size.
+        let (reading, r) = read_text("A cube 20 cm on a side. A block 2 units tall.");
+        assert_eq!(
+            key(&reading, "block", "size"),
+            size(&[0.2, 0.4, 0.2]).as_ref(),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn sizes_compared_with_other_things() {
+        let (reading, r) = read_text(
+            "A red block 20 cm on a side. A green block twice as tall as the red one. A blue block of the same size.",
+        );
+        assert_eq!(
+            key(&reading, "block 2", "size"),
+            Some(&Node::nums(&[0.2, 0.4, 0.2])),
+            "{r}"
+        );
+        assert_eq!(
+            key(&reading, "block 3", "size"),
+            Some(&Node::nums(&[0.2, 0.4, 0.2])),
+            "same as the one before: {r}"
+        );
+    }
+
+    #[test]
+    fn places_on_a_top() {
+        let at = |object: &str, region: &str| {
+            Node::map([("object", object.into()), ("at", region.into())])
+        };
+        let (reading, r) = read_text(
+            "A blue block. On top of the blue block, a yellow cube sits at the front, and a white cube sits at the back.",
+        );
+        assert_eq!(
+            key(&reading, "cube", "on"),
+            Some(&at("block", "front")),
+            "{r}"
+        );
+        assert_eq!(
+            key(&reading, "cube 2", "on"),
+            Some(&at("block", "back")),
+            "{r}"
+        );
+        let (reading, r) =
+            read_text("A blue block. A yellow cube is on the front of the blue block.");
+        assert_eq!(
+            key(&reading, "cube", "on"),
+            Some(&at("block", "front")),
+            "{r}"
+        );
+        let (reading, r) =
+            read_text("A blue block. On top of the blue block is a yellow cube closest to us.");
+        assert_eq!(
+            key(&reading, "cube", "on"),
+            Some(&at("block", "front")),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn ordinals_name_things_of_their_own() {
+        let (reading, r) = read_text(
+            "The first step is a red block. The second step is a blue block. The first step is glossy.",
+        );
+        assert_eq!(reading.objects.len(), 2, "{r}");
+        assert_eq!(
+            key(&reading, "step", "is"),
+            Some(&"red glossy step".into()),
+            "{r}"
+        );
+        assert_eq!(
+            key(&reading, "step 2", "is"),
+            Some(&"blue step".into()),
+            "{r}"
+        );
     }
 
     #[test]

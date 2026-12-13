@@ -238,17 +238,18 @@ fn paraphrases_mean_the_same_scene() {
             )
             .collect();
         let mut understood = 0;
+        let want_facts = scene_facts(&c.reference);
         println!("\n{}: {} scenes", c.name, scenes.len());
         for (label, scene) in &scenes {
             let got = meaning(scene);
             if got == want {
                 understood += 1;
             } else {
-                println!("  {label}: {}", first_difference(&want, &got));
+                let score = Score::new(&want_facts, &scene_facts(scene));
+                println!("  {label}: {score}\n    {}", first_difference(&want, &got));
             }
         }
         let mut confused = 0;
-        let want_facts = scene_facts(&c.reference);
         for (file, scene) in &c.near_misses {
             if meaning(scene) == want {
                 confused += 1;

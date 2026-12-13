@@ -22,6 +22,28 @@ pub enum Place {
     Exact([f64; 3]),
 }
 
+/// A thing's three dimensions, as people name them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Axis {
+    Width,
+    Height,
+    Depth,
+}
+
+impl Axis {
+    /// Width, height and depth are x, y and z.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A length as said: in meters, or in units the speaker uses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    Meters(f64),
+    Units(f64),
+}
+
 /// Which member of a group: "the middle one", "row 3, column 3".
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cell {
@@ -34,6 +56,21 @@ pub enum Fact {
     Grid(usize, usize),
     /// Across, in meters.
     Size(f64),
+    /// One or more dimensions: "20 cm wide", "2 units deep", "a height of
+    /// two", "20 cm wide and tall".
+    Dim(&'static [Axis], Length),
+    /// A place on what the thing rests on ("at the front", "closest to us"),
+    /// with that thing when named ("on the front of the blue block").
+    Region(&'static str, Option<Named>),
+    /// All three in units, width by height by depth: "1 by 2 by 2 units".
+    Dims([f64; 3]),
+    /// The length one unit stands for: "one unit is 20 centimeters".
+    Unit(f64),
+    /// One dimension as times another thing's ("twice as tall as the red
+    /// one"), or its own other one ("twice as deep as it is wide").
+    Ratio(f64, Axis, Option<Named>, Axis),
+    /// The same size and shape as another thing, or the one before.
+    SameSize(Option<Named>),
     Spacing(f64),
     At(Place),
     /// Colors that alternate over a group.
@@ -183,15 +220,117 @@ const PHRASINGS: &[(&str, Make)] = &[
     ("{count} on a|each|every side", |s| {
         Some(Fact::Grid(count(s, 0)?, count(s, 0)?))
     }),
+    // "five units on a side" lays out a grid; "1 unit on a side" is a size.
     ("{count} unit on a|each|every side", |s| {
-        Some(Fact::Grid(count(s, 0)?, count(s, 0)?))
+        let n = count(s, 0).filter(|&n| n > 1)?;
+        Some(Fact::Grid(n, n))
+    }),
+    ("{num} unit|block|cube on a|each|every side", |s| {
+        let n = num(s, 0)?;
+        Some(Fact::Dims([n, n, n]))
     }),
     // Size, across.
-    ("{len} [in] across|wide|diameter|width|size|thick", |s| {
+    ("{len} [in] across|diameter|size|thick", |s| {
         Some(Fact::Size(len(s, 0)?))
     }),
-    ("diameter|width|size [of] {len} [across]", |s| {
+    ("diameter|size [of] {len} [across]", |s| {
         Some(Fact::Size(len(s, 0)?))
+    }),
+    // One dimension, in lengths or in units ("1 unit wide and three tall").
+    ("{len} wide and tall|high", |s| {
+        dim(&[Axis::Width, Axis::Height], Length::Meters(len(s, 0)?))
+    }),
+    ("{len} wide and deep", |s| {
+        dim(&[Axis::Width, Axis::Depth], Length::Meters(len(s, 0)?))
+    }),
+    ("{len} wide", |s| {
+        dim(&[Axis::Width], Length::Meters(len(s, 0)?))
+    }),
+    ("{len} tall|high", |s| {
+        dim(&[Axis::Height], Length::Meters(len(s, 0)?))
+    }),
+    ("{len} deep", |s| {
+        dim(&[Axis::Depth], Length::Meters(len(s, 0)?))
+    }),
+    ("width [of] {len}", |s| {
+        dim(&[Axis::Width], Length::Meters(len(s, 0)?))
+    }),
+    ("height [of] {len}", |s| {
+        dim(&[Axis::Height], Length::Meters(len(s, 0)?))
+    }),
+    ("depth [of] {len}", |s| {
+        dim(&[Axis::Depth], Length::Meters(len(s, 0)?))
+    }),
+    ("{num} [unit|block|cube] wide", |s| {
+        dim(&[Axis::Width], Length::Units(num(s, 0)?))
+    }),
+    ("{num} [unit|block|cube] tall|high", |s| {
+        dim(&[Axis::Height], Length::Units(num(s, 0)?))
+    }),
+    ("{num} [unit|block|cube] deep", |s| {
+        dim(&[Axis::Depth], Length::Units(num(s, 0)?))
+    }),
+    ("width [of] {num} [unit|block|cube]", |s| {
+        dim(&[Axis::Width], Length::Units(num(s, 0)?))
+    }),
+    ("height [of] {num} [unit|block|cube]", |s| {
+        dim(&[Axis::Height], Length::Units(num(s, 0)?))
+    }),
+    ("depth [of] {num} [unit|block|cube]", |s| {
+        dim(&[Axis::Depth], Length::Units(num(s, 0)?))
+    }),
+    ("{num} by {num} by {num} [unit]", |s| {
+        Some(Fact::Dims([num(s, 0)?, num(s, 1)?, num(s, 2)?]))
+    }),
+    ("[one|a] unit is|equals|means {len}", |s| {
+        Some(Fact::Unit(len(s, 0)?))
+    }),
+    // Proportions.
+    ("{mult} as tall|high as {thing}", |s| {
+        ratio(s, Axis::Height, Axis::Height)
+    }),
+    ("{mult} as wide as {thing}", |s| {
+        ratio(s, Axis::Width, Axis::Width)
+    }),
+    ("{mult} as deep as {thing}", |s| {
+        ratio(s, Axis::Depth, Axis::Depth)
+    }),
+    ("{mult} as deep as it is wide", |s| {
+        own_ratio(s, Axis::Depth, Axis::Width)
+    }),
+    ("{mult} as tall|high as it is wide", |s| {
+        own_ratio(s, Axis::Height, Axis::Width)
+    }),
+    ("{mult} as wide as it is tall|high", |s| {
+        own_ratio(s, Axis::Width, Axis::Height)
+    }),
+    ("{mult} as deep as it is tall|high", |s| {
+        own_ratio(s, Axis::Depth, Axis::Height)
+    }),
+    ("[of] same size|shape as {thing}", |s| {
+        Some(Fact::SameSize(named(s, 0)))
+    }),
+    ("[of] same size|shape", |_| Some(Fact::SameSize(None))),
+    // Places on a top.
+    ("on [the] front [half|part|end] of {thing}", |s| {
+        region("front", s)
+    }),
+    ("on [the] back|rear [half|part|end] of {thing}", |s| {
+        region("back", s)
+    }),
+    ("on [the] left [half|part|end] of {thing}", |s| {
+        region("left", s)
+    }),
+    ("on [the] right [half|part|end] of {thing}", |s| {
+        region("right", s)
+    }),
+    ("at|in|toward [the] front", |s| region("front", s)),
+    ("at|in|toward [the] back|rear", |s| region("back", s)),
+    ("closest|nearest to us|me|viewer|camera", |s| {
+        region("front", s)
+    }),
+    ("farthest|furthest from us|me|viewer|camera", |s| {
+        region("back", s)
     }),
     ("radius [of] {len}", |s| Some(Fact::Size(2.0 * len(s, 0)?))),
     ("{len} radius", |s| Some(Fact::Size(2.0 * len(s, 0)?))),
@@ -408,6 +547,22 @@ fn num(s: &[Slot], i: usize) -> Option<f64> {
 
 fn beside(side: Side, s: &[Slot]) -> Option<Fact> {
     Some(Fact::Beside(side, named(s, 0)))
+}
+
+fn dim(axes: &'static [Axis], length: Length) -> Option<Fact> {
+    Some(Fact::Dim(axes, length))
+}
+
+fn region(word: &'static str, s: &[Slot]) -> Option<Fact> {
+    Some(Fact::Region(word, named(s, 0)))
+}
+
+fn ratio(s: &[Slot], mine: Axis, theirs: Axis) -> Option<Fact> {
+    Some(Fact::Ratio(mult(s, 0)?, mine, named(s, 1), theirs))
+}
+
+fn own_ratio(s: &[Slot], mine: Axis, theirs: Axis) -> Option<Fact> {
+    Some(Fact::Ratio(mult(s, 0)?, mine, None, theirs))
 }
 
 fn on(s: &[Slot]) -> Option<Fact> {
@@ -911,7 +1066,6 @@ mod tests {
     fn sizes_and_spacings_in_any_wording() {
         for text in [
             "0.4 meters across",
-            "40 cm wide",
             "a diameter of 0.4 m",
             "with a radius of 20 centimeters",
             "measuring 40 cm across",
