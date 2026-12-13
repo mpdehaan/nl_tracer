@@ -58,7 +58,8 @@ explicit yes. The user's instruction beats any rule but a hard limit, for that
 one act: name the rule set aside. Two rules disagree, or a rule followed to the
 letter makes code larger or harder to follow: bring it to the user with the
 measured cost. A correction of how Claude works goes into this file under its
-subject, never only into memory. This file stays under 3,000 words. Follow the
+subject, never only into memory. Decisions and architecture go into the docs; the rules
+change only when the user asks. This file stays under 3,000 words. Follow the
 existing architecture and its patterns, and ask whenever a change would make
 the code worse.
 
