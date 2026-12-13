@@ -1,0 +1,10 @@
+scene: |
+  A clear ice cube, about three feet across, floats in the air about three
+  feet above calm water.
+  Four laser beams come from four different directions, one red, one green,
+  one blue and one yellow, and all of them pass through the cube.
+  Where they pass through, the cube is lit from inside and the beams bend.
+  The air is filled with a diffuse fog that gets thicker closer to the water.
+  Light reflecting off the water splits into colors like a prism.
+render:
+  quality: final

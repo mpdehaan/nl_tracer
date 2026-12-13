@@ -1,0 +1,13 @@
+[package]
+name = "tracer-cli"
+description = "The tracer command"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tracer"
+path = "src/main.rs"
+
+[dependencies]
+tracer-render = { path = "../tracer-render" }

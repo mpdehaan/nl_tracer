@@ -1,0 +1,8 @@
+# Camera described in words and numbers.
+scene: |
+  A row of five glass bottles on a wooden bar, each a different color.
+  Behind them, out of focus, warm string lights.
+camera: |
+  Low, at the level of the bar top, a 85mm lens at f/1.4,
+  focused on the third bottle, so the lights behind become soft round blurs.
+  Slightly tilted, landscape.

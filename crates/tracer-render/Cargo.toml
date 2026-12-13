@@ -1,0 +1,10 @@
+[package]
+name = "tracer-render"
+description = "Spectral path tracer: the light-transport layer of tracer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+png = "0.17"
+rayon = "1"

@@ -1,0 +1,16 @@
+# Mixes prose with structured overrides.
+scene: |
+  A small walled garden at midday in early summer.
+  A gravel path runs down the middle, with flower beds on both sides:
+  red tulips, yellow daffodils and tall purple foxgloves on the left,
+  white roses climbing a trellis on the right.
+  A stone birdbath with water in it stands where the path ends.
+  Ivy covers the brick walls. Bees around the foxgloves.
+objects:
+  - name: bench
+    is: a weathered teak bench
+    at: [2.0, 0, -3.5]
+    facing: birdbath
+render:
+  style: stylized
+  seed: 7
