@@ -397,6 +397,7 @@ pub fn place(
     at: &str,
     r: &mut Report,
 ) {
+    rest_like_neighbor(entities, i, at, r);
     let placement = entities[i].placement.clone();
     let mut probe = entities[i].clone();
     probe.center = Vec3::ZERO;
@@ -479,6 +480,37 @@ pub fn place(
         );
     }
     entities[i].center = center;
+}
+
+/// A thing beside another, with nothing said about what it rests on, rests
+/// on what its neighbor rests on: "a yellow cube on the blue block, and
+/// behind it a white cube" puts both on the block.
+fn rest_like_neighbor(entities: &mut [Entity], i: usize, at: &str, r: &mut Report) {
+    let placement = &entities[i].placement;
+    let Some(beside) = placement.beside.as_ref().filter(|_| placement.on.is_none()) else {
+        return;
+    };
+    let Some(support) = entities
+        .iter()
+        .find(|e| answers_to(e, &beside.object))
+        .and_then(|e| e.placement.on.as_ref())
+    else {
+        return;
+    };
+    let objects = support.objects.clone();
+    r.push(
+        Kind::Invented,
+        format!("{at}.on"),
+        format!(
+            "rests on {}, as '{}' beside it does",
+            objects.join(" and "),
+            beside.object
+        ),
+    );
+    entities[i].placement.on = Some(Support {
+        objects,
+        at: Region::default(),
+    });
 }
 
 /// The space between a thing and the one it is beside when none is given:

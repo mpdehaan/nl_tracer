@@ -109,6 +109,11 @@ const FILLER: &[&str] = &[
     "some", "in", "shaped", "like", "only",
 ];
 
+/// Whether a word carries nothing in a phrase ("the", "some", "made").
+pub fn is_filler(w: &str) -> bool {
+    FILLER.contains(&w)
+}
+
 /// Every single word the phrase reader knows (besides colors), for closest match.
 /// A test checks that each one is actually recognized.
 pub const VOCABULARY: &[&str] = &[
@@ -292,7 +297,8 @@ pub const VOCABULARY: &[&str] = &[
 pub fn shape_word(w: &str) -> Option<ShapeWord> {
     Some(match w {
         "sphere" | "spheres" | "ball" | "balls" | "orb" | "orbs" | "globe" => ShapeWord::Sphere,
-        "box" | "boxes" | "block" | "blocks" | "slab" | "crate" => ShapeWord::Box,
+        "box" | "boxes" | "block" | "blocks" | "slab" | "crate" | "rectangle" | "rectangles"
+        | "step" | "steps" | "stair" | "stairs" | "tread" | "treads" => ShapeWord::Box,
         "cube" | "cubes" => ShapeWord::Cube,
         "prism" | "prisms" => ShapeWord::Prism,
         "ground" | "floor" | "plane" => ShapeWord::Ground,
@@ -569,7 +575,7 @@ fn apply(w: &str, p: &mut Phrase) -> bool {
         p.build = Some(b);
     } else if w == "tilted" {
         p.orientation = Some((0.0, 0.0, 15.0));
-    } else if FILLER.contains(&w) || material_word(w, &mut p.appearance) {
+    } else if is_filler(w) || material_word(w, &mut p.appearance) {
         // Understood. Material words come before colors so "gold" means the metal.
     } else if let Some(c) = color::named(w) {
         p.appearance.color = Some(c);

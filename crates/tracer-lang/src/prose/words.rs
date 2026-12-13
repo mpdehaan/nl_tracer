@@ -347,7 +347,7 @@ fn correction(word: &str, is_word: &dyn Fn(&str) -> bool) -> Option<String> {
             continue;
         }
         let d = tracer_scene::phrase::edit_distance(word, &candidate);
-        if d != 1 {
+        if d != 1 || is_changed_letter(word, &candidate) && word.len() < CHANGED_LETTER_MIN {
             continue;
         }
         // People drop letters more often than they add them: of equally
@@ -364,6 +364,18 @@ fn correction(word: &str, is_word: &dyn Fn(&str) -> bool) -> Option<String> {
         }
     }
     best.filter(|_| !tied).map(|(_, w)| w)
+}
+
+/// The shortest word in which one changed letter is taken for a typo: shorter
+/// words have too many real neighbors ("some" and "same", "time" and "lime").
+const CHANGED_LETTER_MIN: usize = 5;
+
+/// Whether `b` is `a` with one letter changed (not added, dropped or swapped).
+fn is_changed_letter(a: &str, b: &str) -> bool {
+    let (mut x, mut y): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    x.sort_unstable();
+    y.sort_unstable();
+    a.len() == b.len() && x != y
 }
 
 /// Every string one edit from `word` (a letter left out, added, changed, or

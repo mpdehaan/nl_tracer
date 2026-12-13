@@ -55,10 +55,28 @@ pub enum Fact {
     Beside(Side, Option<Named>),
     /// The space between things beside each other.
     Gap(Gap),
+    /// Resting on another thing ("on top of the blue block"), or with no
+    /// thing named ("on top"), on what came before.
+    On(Option<Named>),
     /// Where the camera looks: a place, or "the grid" (a noun's stem).
     LookAt(Target),
     /// Where the camera is: "from (0, 4, 8)".
     From(Place),
+}
+
+impl Fact {
+    /// Whether the fact lays out a group: its shape, spacing or colors.
+    pub fn is_layout(&self) -> bool {
+        matches!(
+            self,
+            Fact::Grid(..)
+                | Fact::Spacing(_)
+                | Fact::Colors(_)
+                | Fact::Alternating
+                | Fact::NotAdjacent
+                | Fact::Corners(_)
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -308,8 +326,21 @@ const PHRASINGS: &[(&str, Make)] = &[
     ("right of {thing}", |s| beside(Side::Right, s)),
     ("left of {thing}", |s| beside(Side::Left, s)),
     ("in front of {thing}", |s| beside(Side::Front, s)),
+    // No side said: to the right, the way a row is read.
+    ("next to|beside {thing}", |s| beside(Side::Right, s)),
     ("behind|beyond {thing}", |s| beside(Side::Behind, s)),
     ("in back of {thing}", |s| beside(Side::Behind, s)),
+    // Resting on. "on" alone needs a thing after it ("on its end" is not).
+    (
+        "[resting|sitting|standing|stacked|placed] on top of {thing}",
+        on,
+    ),
+    (
+        "[resting|sitting|standing|stacked|placed] atop|onto {thing}",
+        on,
+    ),
+    ("[resting|sitting|standing|stacked|placed] on {thing}", on),
+    ("on top", on),
     (
         "by [about] {num} [of] distance|spacing|gap|space between {thing}",
         |s| match (s.first()?, named(s, 1)) {
@@ -377,6 +408,10 @@ fn num(s: &[Slot], i: usize) -> Option<f64> {
 
 fn beside(side: Side, s: &[Slot]) -> Option<Fact> {
     Some(Fact::Beside(side, named(s, 0)))
+}
+
+fn on(s: &[Slot]) -> Option<Fact> {
+    Some(Fact::On(named(s, 0)))
 }
 
 fn relative(amount: Amount, than: Option<Named>) -> Option<Fact> {
@@ -723,6 +758,24 @@ fn read_slot(kind: &str, tokens: &[Token], used: &[bool], i: usize) -> Option<(S
                     break;
                 }
                 k += 1;
+            }
+            // "behind that there is…": a bare "that" or "this" names the
+            // thing last talked about, as "it" does.
+            let pointer = words.is_empty()
+                && k > i
+                && matches!(tokens[k - 1].text(), Some("that" | "this"))
+                && tokens
+                    .get(k)
+                    .and_then(Token::text)
+                    .is_none_or(|t| super::noun_kind(t) == super::NounKind::None);
+            if pointer {
+                return Some((
+                    Slot::Named(Named {
+                        noun: "it".into(),
+                        words,
+                    }),
+                    k,
+                ));
             }
             let text = tokens.get(k).filter(|_| free(k))?.text()?;
             (super::noun_kind(text) != super::NounKind::None).then(|| {

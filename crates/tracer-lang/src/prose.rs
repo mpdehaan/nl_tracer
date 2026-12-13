@@ -193,6 +193,10 @@ const MIDDLE: &[&str] = &["middle", "center", "central"];
 
 /// Pronouns for the last thing named, and for the last group.
 const IT: &[&str] = &["it", "its", "which", "one"];
+
+/// Nouns that name a thing only by what it is like ("the blue piece"): they
+/// point to the thing those words describe.
+const GENERIC: &[&str] = &["piece", "thing", "object", "part", "shape"];
 const THEY: &[&str] = &["they", "them", "their", "these", "those"];
 
 /// What a mention refers to.
@@ -242,6 +246,11 @@ struct Draft {
     relative: Option<(f64, Referent)>,
     /// Beside another thing, and how far from it.
     beside: Option<(Side, Referent, Option<By>)>,
+    /// Resting on another thing.
+    on: Option<Referent>,
+    /// Said of every thing of its kind ("all blocks are glossy", "made of
+    /// wooden blocks"), not a thing of its own: its words go to each of them.
+    every: bool,
     group: Option<Group>,
 }
 
@@ -274,6 +283,11 @@ struct Reader<'r> {
     ground: Vec<String>,
     /// The last thing named, for "it".
     focus: Option<Referent>,
+    /// The thing last talked about before the sentence being read.
+    earlier_focus: Option<Referent>,
+    /// Whether the sentence being read lays things out (a grid's shape,
+    /// spacing or colors): its plurals are the grid's members.
+    grid_said: bool,
     unread: Vec<(String, String)>,
     r: &'r mut Report,
 }
@@ -294,6 +308,8 @@ pub fn read(at: &str, text: &str, understanding: Understanding, r: &mut Report) 
         camera: None,
         ground: Vec::new(),
         focus: None,
+        earlier_focus: None,
+        grid_said: false,
         unread: Vec::new(),
         r,
     };
@@ -360,7 +376,7 @@ fn is_known(w: &str) -> bool {
 
 /// A word that says how something looks: a color, material, finish or size.
 fn is_look_word(w: &str) -> bool {
-    if NOISE.contains(&w) || words::stem(w) == "be" {
+    if NOISE.contains(&w) || phrase::is_filler(w) || words::stem(w) == "be" {
         return false;
     }
     let p = phrase::read(w);
@@ -377,8 +393,10 @@ fn is_noise(t: &Token) -> bool {
 
 impl Reader<'_> {
     fn read_sentence(&mut self, here: &str, text: &str, tokens: &[Token]) {
+        self.earlier_focus = self.focus;
         let mut used = vec![false; tokens.len()];
         let mut facts = patterns::find(tokens, &mut used);
+        self.grid_said = facts.iter().any(|f| f.fact.is_layout());
         let mentions = self.mentions(here, tokens, &mut used, &mut facts);
         if mentions.is_empty() && facts.is_empty() {
             self.r
@@ -421,8 +439,24 @@ impl Reader<'_> {
             if kind == NounKind::None {
                 continue;
             }
+            // "stair steps": the last noun names the thing, the one before
+            // says what kind.
+            let is_thing_noun = |t: &Token| {
+                t.text()
+                    .is_some_and(|w| matches!(noun_kind(w), NounKind::Shape | NounKind::Generic))
+            };
+            if is_thing_noun(&tokens[i])
+                && tokens
+                    .get(i + 1)
+                    .is_some_and(|t| !used[i + 1] && is_thing_noun(t))
+            {
+                continue;
+            }
             // The words before the noun that belong to it.
             let mut start = i;
+            if start > 0 && !used[start - 1] && is_thing_noun(&tokens[start - 1]) {
+                start -= 1;
+            }
             while start > 0 && !used[start - 1] && is_modifier(&tokens[start - 1]) {
                 start -= 1;
             }
@@ -574,8 +608,18 @@ impl Reader<'_> {
                     },
                 );
             }
-            NounKind::Shape => {}
-            NounKind::None => {}
+            // "the blue piece": the thing those words describe.
+            NounKind::Generic if !introduces => {
+                let looks: Vec<String> = words
+                    .iter()
+                    .filter(|w| is_look_word(w))
+                    .map(|w| w.to_string())
+                    .collect();
+                if let Some(d) = self.described_by(&looks) {
+                    return Referent::Draft(d);
+                }
+            }
+            NounKind::Generic | NounKind::Shape | NounKind::None => {}
         }
         // A group's members: "each sphere", "the spheres", "the middle one".
         let plural = noun != text;
@@ -609,7 +653,18 @@ impl Reader<'_> {
             }
             return Referent::Draft(g);
         }
-        if !introduces && let Some(d) = self.drafts.iter().rposition(|d| d.noun == noun) {
+        if !introduces
+            && let Some(d) = self
+                .drafts
+                .iter()
+                .rposition(|d| d.noun == noun && (plural || !d.every))
+        {
+            return Referent::Draft(d);
+        }
+        // A plural with no number and no grid: every thing of that kind.
+        if plural && count.is_none() && !self.grid_said {
+            let d = self.add(here, noun, None);
+            self.drafts[d].every = true;
             return Referent::Draft(d);
         }
         let group = (plural || count.is_some_and(|n| n > 1.0)).then(|| Group {
@@ -629,9 +684,36 @@ impl Reader<'_> {
             scale: None,
             relative: None,
             beside: None,
+            on: None,
+            every: false,
             group,
         });
         self.drafts.len() - 1
+    }
+
+    /// The thing a relation at `start` names: "it", "that" or "this" name
+    /// the thing last talked about before it; "the blue piece" the thing
+    /// those words describe; otherwise as `find`.
+    fn refer(&self, named: &Named, start: usize, mentions: &[Mention]) -> Option<Referent> {
+        let is_thing = |r: &Referent| matches!(r, Referent::Draft(_) | Referent::Cell(..));
+        match noun_kind(&named.noun) {
+            NounKind::It => mentions
+                .iter()
+                .rev()
+                .filter(|m| m.end <= start)
+                .map(|m| m.referent)
+                .find(is_thing)
+                .or(self.earlier_focus.filter(is_thing)),
+            NounKind::Generic => self.described_by(&named.words).map(Referent::Draft),
+            _ => self.find(named),
+        }
+    }
+
+    /// The latest thing all these describing words describe.
+    fn described_by(&self, words: &[String]) -> Option<usize> {
+        self.drafts
+            .iter()
+            .rposition(|d| d.group.is_none() && words.iter().all(|w| d.words.contains(w)))
     }
 
     /// The thing a comparison names: a grid cell described by its words ("the
@@ -855,7 +937,7 @@ impl Reader<'_> {
             Fact::Relative(..) => self.compare(here, f, mentions, tokens, used),
             Fact::Beside(side, than) => {
                 let other = match than {
-                    Some(named) => match self.find(named) {
+                    Some(named) => match self.refer(named, f.start, mentions) {
                         Some(found) => Some(found),
                         // "to the right of this grid", before the grid is described.
                         None if noun_kind(&named.noun) == NounKind::Group => Some(Referent::Draft(
@@ -901,6 +983,41 @@ impl Reader<'_> {
                             b.2 = Some(by);
                         }
                     }
+                    _ => self.not_understood(here, &tokens[f.start..f.end]),
+                }
+            }
+            // "resting on a white floor": where things rest anyway; the
+            // words describe the floor.
+            Fact::On(Some(named)) if noun_kind(&named.noun) == NounKind::Ground => {
+                for w in &named.words {
+                    if is_look_word(w) && phrase::read(w).scale.is_none() {
+                        self.ground.push(w.clone());
+                    }
+                }
+            }
+            Fact::On(than) => {
+                let other = match than {
+                    Some(named) => match self.refer(named, f.start, mentions) {
+                        Some(found) => Some(found),
+                        None => return self.not_understood(here, &tokens[f.start..f.end]),
+                    },
+                    None => None,
+                };
+                let subject = self.target_of(f, tokens, used, mentions, |r| {
+                    matches!(r, Referent::Draft(_)) && Some(r) != other
+                });
+                let Some(Referent::Draft(d)) = subject else {
+                    return self.not_understood(here, &tokens[f.start..f.end]);
+                };
+                // "on top": of what came before.
+                let other = other.or_else(|| {
+                    (0..self.drafts.len())
+                        .rev()
+                        .find(|&e| e != d)
+                        .map(Referent::Draft)
+                });
+                match other {
+                    Some(o) if o != Referent::Draft(d) => self.drafts[d].on = Some(o),
                     _ => self.not_understood(here, &tokens[f.start..f.end]),
                 }
             }
@@ -1026,6 +1143,7 @@ impl Reader<'_> {
                 drafts[d].size = Some(tidy(factor * size_of(&drafts, other)));
             }
         }
+        spread_to_every(&mut drafts, r);
         let names = names(&drafts);
         let objects = drafts
             .iter()
@@ -1042,6 +1160,9 @@ impl Reader<'_> {
                         object: name_of(&drafts, &names, other, understanding),
                         by,
                     });
+                }
+                if let Some(support) = d.on {
+                    object = object.on(&name_of(&drafts, &names, support, understanding));
                 }
                 Some((path, object))
             })
@@ -1076,12 +1197,51 @@ impl Reader<'_> {
     }
 }
 
+/// What is said of every thing of a kind goes to each of them; a kind said
+/// of nothing described is reported.
+fn spread_to_every(drafts: &mut [Draft], r: &mut Report) {
+    for e in 0..drafts.len() {
+        if !drafts[e].every || drafts[e].group.is_some() {
+            continue;
+        }
+        let (kind, words) = (drafts[e].noun.clone(), drafts[e].words.clone());
+        let mut any = false;
+        for d in drafts
+            .iter_mut()
+            .filter(|d| !d.every && is_kind_of(&d.noun, &kind))
+        {
+            any = true;
+            for w in &words {
+                d.describe(w);
+            }
+        }
+        if !any {
+            r.push(
+                Kind::Unknown,
+                &drafts[e].path,
+                format!("\"{kind}s\" with no number: how many to draw"),
+            );
+        }
+    }
+}
+
+/// Whether a thing called `noun` is a `kind`: the same kind, or a cube
+/// among blocks (a cube is a block with equal sides).
+fn is_kind_of(noun: &str, kind: &str) -> bool {
+    same_kind(noun, kind)
+        || (phrase::shape_word(noun) == Some(ShapeWord::Cube)
+            && phrase::shape_word(kind) == Some(ShapeWord::Box))
+}
+
 /// Each draft's name: its noun, numbered when nouns repeat ("cube", "cube 2").
 fn names(drafts: &[Draft]) -> Vec<String> {
     let mut names = Vec::new();
     for (i, d) in drafts.iter().enumerate() {
         let noun = if d.noun.is_empty() { "grid" } else { &d.noun };
-        let before = drafts[..i].iter().filter(|e| e.noun == d.noun).count();
+        let before = drafts[..i]
+            .iter()
+            .filter(|e| e.noun == d.noun && !e.every)
+            .count();
         names.push(if before == 0 {
             noun.to_string()
         } else {
@@ -1131,11 +1291,17 @@ fn grid_shape(g: &Group, understanding: Understanding) -> Option<(usize, usize)>
     given_shape(g).or((understanding == Understanding::BestEffort).then_some(GUESSED_GRID))
 }
 
+/// A group's rows and columns as said: a grid's shape, a square count as a
+/// square ("twenty-five spheres"), any other count as one row ("three cubes").
 fn given_shape(g: &Group) -> Option<(usize, usize)> {
     g.shape.or_else(|| {
         let n = g.count?;
         let side = (n as f64).sqrt().round() as usize;
-        (side * side == n).then_some((side, side))
+        Some(if side * side == n {
+            (side, side)
+        } else {
+            (1, n)
+        })
     })
 }
 
@@ -1176,7 +1342,7 @@ fn draft_object(
         ..o
     };
     let Some(g) = &d.group else {
-        return Some((d.path.clone(), common(Object::new(name, &description))));
+        return (!d.every).then(|| (d.path.clone(), common(Object::new(name, &description))));
     };
     let shape = match given_shape(g) {
         None if understanding == Understanding::BestEffort => {
@@ -1288,6 +1454,7 @@ enum NounKind {
     Ground,
     It,
     They,
+    Generic,
 }
 
 fn noun_kind(text: &str) -> NounKind {
@@ -1299,6 +1466,8 @@ fn noun_kind(text: &str) -> NounKind {
         NounKind::It
     } else if THEY.contains(&text) {
         NounKind::They
+    } else if GENERIC.contains(&singular(text).as_str()) {
+        NounKind::Generic
     } else {
         match phrase::shape_word(text).or_else(|| phrase::shape_word(&singular(text))) {
             Some(ShapeWord::Ground) => NounKind::Ground,
