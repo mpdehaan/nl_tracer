@@ -116,13 +116,63 @@ By the research agent for `docs/research/concepts.md` (marked [R] there):
 - Wikipedia, "WordNet" and "Structure-mapping theory"
 - Open English WordNet license (CC BY 4.0)
 
-Search summaries only, not read: Regier and Carlson 2001; Tversky 1977;
-Tversky and Hemenway 1984.
+Search summaries only, not read: Regier and Carlson 2001; Tversky 1977.
+
+By the research agent for `docs/research/spatial-language.md`:
+
+- Chang, Savva and Manning, "Learning Spatial Knowledge for Text to 3D Scene Generation", EMNLP 2014 (ACL Anthology D14-1217)
+- Coyne, Sproat and Hirschberg, "Spatial Relations in Text-to-Scene Conversion", CoSLI 2010
+- Platonov and Schubert, "Computational Models for Spatial Prepositions", 2018 (paper only; its code not opened)
+- Gapp, "Angle, Distance, Shape, and their Relationship to Projective Relations", CogSci 1995
+- Coventry, Prat-Sala and Richards, "The Interplay between Geometry and Function in the Comprehension of Over, Under, Above, and Below", 2001 (abstract and introduction)
+- Beller et al., frames of reference, Frontiers in Psychology 2015 (PMC4556973, CC BY)
+- PMC3665425 (a summary of the attention vector-sum effects)
+- Krishna et al., "Visual Genome", arXiv 1602.07332
+- US National Park Service, Audio Description Core Concepts; DCMP Description Key; Cooper Hewitt image description guidelines
+- StudioBinder guide to camera shots
+
+Search summaries only: Carlson and Covey 2005; Hund and Plumert 2007; Hund
+2010; Coventry and Garrod 2004.
+
+By the research agent for `docs/research/size-shape-parts.md`:
+
+- Mitchell, van Deemter and Reiter, "Applying Machine Learning to the Choice of Size Modifiers", CogSci 2011
+- Konkle and Oliva, "Canonical Visual Size for Real-World Objects", 2011 (PMC3408867)
+- Stoinski, Perkuhn and Hebart, "THINGSplus", 2024 (PMC10991023; its norms are study-only, no open license)
+- Tversky and Hemenway, "Objects, Parts, and Categories", 1984 (pages 172–175)
+- Wong et al., "Identifying Concept Libraries from Language about Object Structure", CogSci 2022 (arXiv 2205.05666)
+- Clarke, Elsner and Rohde, "Giving Good Directions: Order of Mention", Frontiers in Psychology 2015
+- Chen et al., "Text2Shape", arXiv 1803.08495 (its data are study-only)
+- Wikipedia, "Geon (psychology)"
+- A student corpus study of dimensional adjectives (Carnegie Mellon course page)
+- Tabach, arXiv 2605.21827, 2026 (used only for Quirk's degree-word groups)
+
+Search summaries only: Cliff, "Adverbs as Multipliers", 1959; Landau and
+Jackendoff 1993; Barrio, Goldstein and Hofman 2016; Language Log on "times
+more"; Cimpoi et al. texture words (study-only).
+
+By the research agent for `docs/research/color-light-materials.md`:
+
+- Mylonas and MacDonald, "Augmenting Basic Colour Terms in English", 2015
+- Hsieh et al. 2020 (PMC7671860), for Lindsey and Brown 2014
+- Wikipedia: "ISCC–NBS system", "Color temperature", "Golden hour", "Three-point lighting", "Low-key lighting", "List of refractive indices"
+- W3C CSS Color Module Level 4 (named colors)
+- physicallybased.info material values (CC0 1.0); refractiveindex.info (CC0 1.0; Polyanskiy, Sci. Data 11, 94, 2024)
+- Serrano et al., "An Intuitive Control Space for Material Appearance", 2016 (arXiv 1806.04950)
+- Cimpoi et al., "Describing Textures in the Wild", CVPR 2014 (the 47 words; images study-only)
 
 ### Cited from prior knowledge, not re-read
 
 The [P] sources in `docs/research/concepts.md` (frames, prototypes, image
 schemas, frames of reference, qualia, structure mapping, spatial semantics).
+
+From the research for spatial language, size and color: Herskovits 1986;
+Logan and Sadler 1996; Clark 1973; Fillmore; Talmy 1983; Levinson 2003;
+Bierwisch and Lang 1989; Lang 1990, 2001; Dirven and Taylor 1988; Vandeloise;
+Hermann and Deutsch 1976; Kennedy 2007; Barner and Snedeker 2008; Quirk et al.
+1985; Biederman 1987; Miller and Johnson-Laird 1976; Bhushan, Rao and Lohse
+1997; Bagherinezhad et al. 2016; Pellacini et al. 2000; Tamura et al. 1978;
+Burley 2012; Wills et al. 2009.
 
 Every paper in section 2 not listed above. The methods are standard and were
 implemented from their well-known formulations.

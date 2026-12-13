@@ -133,7 +133,8 @@ materials, lights), one is built end to end and shown before the rest.
 
 **Agents.** A design is written in the main conversation, by a subagent only
 when the user asks. An agent *may* do a read-only search or research; its
-account is unchecked until its work is checked.
+account is unchecked until its work is checked. Research the user asks for runs on
+the Fable model.
 
 **Build.** Every change reviews the code it touches for simplicity, before and
 after, and leaves it simpler or brings the user what it found. Build each item
