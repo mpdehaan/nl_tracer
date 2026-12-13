@@ -1,0 +1,231 @@
+//! Paraphrase corpora: many ways a person might describe one example scene.
+//! Each corpus in `tests/paraphrases/` names its example; every scene under
+//! `same` (and every scene the `combine` lists make) should mean exactly what
+//! the example means, and every scene under `different` must not. The number
+//! understood is a score that must not fall below the corpus's `minimum`.
+//!
+//! `make -f Makefile.dev paraphrases` prints each corpus's score and the first
+//! difference of each scene not understood.
+
+use std::path::{Path, PathBuf};
+use tracer_scene::node::{self, Node};
+use tracer_scene::world::{Target, World};
+
+/// How many scenes the `combine` lists make per corpus.
+const COMBINATIONS: usize = 64;
+
+/// What a scene means, as comparable lines: each object (shape, place, size,
+/// look), the floor and the camera.
+fn meaning(src: &str) -> Vec<String> {
+    let Ok((w, _)) = tracer_scene::load(src) else {
+        return vec!["(does not load)".into()];
+    };
+    let mut lines: Vec<String> = w.entities.iter().map(object_line).collect();
+    lines.sort();
+    lines.push(match &w.ground {
+        Some(g) => format!(
+            "floor: {:?} {:?}",
+            g.appearance.surface,
+            rounded3(g.appearance.color)
+        ),
+        None => "floor: none".into(),
+    });
+    lines.push(camera_line(&w));
+    lines
+}
+
+fn rounded(v: f64) -> String {
+    format!("{:.2}", if v.abs() < 0.005 { 0.0 } else { v })
+}
+
+fn rounded3(c: Option<[f64; 3]>) -> String {
+    c.map_or("-".into(), |[a, b, d]| {
+        format!("({}, {}, {})", rounded(a), rounded(b), rounded(d))
+    })
+}
+
+fn object_line(e: &tracer_scene::world::Entity) -> String {
+    let (lo, hi) = e.placed_bounds();
+    let a = &e.appearance;
+    format!(
+        "{} center ({}, {}, {}) extent ({}, {}, {}) {:?} {} {}",
+        e.form.label(),
+        rounded(e.center.x),
+        rounded(e.center.y),
+        rounded(e.center.z),
+        rounded(hi.x - lo.x),
+        rounded(hi.y - lo.y),
+        rounded(hi.z - lo.z),
+        a.surface,
+        rounded3(a.color),
+        a.ior.map_or("-", |(_, name)| name),
+    )
+}
+
+fn camera_line(w: &World) -> String {
+    let point =
+        |p: tracer_render::Vec3| format!("({}, {}, {})", rounded(p.x), rounded(p.y), rounded(p.z));
+    let look = match &w.camera.look_at {
+        Some(Target::Point(p)) => point(*p),
+        Some(Target::Entity(name)) => w
+            .entity(name)
+            .map_or(format!("'{name}'"), |e| point(e.center)),
+        Some(other) => format!("{other:?}"),
+        None => "-".into(),
+    };
+    format!(
+        "camera: from {} at {look}",
+        w.camera.position.map_or("-".into(), point)
+    )
+}
+
+/// The first line where two meanings differ, for the printout.
+fn first_difference(want: &[String], got: &[String]) -> String {
+    for (i, w) in want.iter().enumerate() {
+        match got.get(i) {
+            Some(g) if g == w => {}
+            Some(g) => return format!("wanted  {w}\n          got     {g}"),
+            None => return format!("wanted  {w}\n          got     (nothing)"),
+        }
+    }
+    format!(
+        "extra   {}",
+        got.get(want.len()).cloned().unwrap_or_default()
+    )
+}
+
+struct Corpus {
+    name: String,
+    reference: String,
+    minimum: usize,
+    same: Vec<String>,
+    different: Vec<String>,
+    combine: Vec<Vec<String>>,
+}
+
+fn strings(n: Option<&Node>) -> Vec<String> {
+    match n {
+        Some(Node::List(items)) => items
+            .iter()
+            .filter_map(|i| i.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn read_corpus(path: &Path) -> Corpus {
+    let src = std::fs::read_to_string(path).unwrap();
+    let root = node::parse(&src).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let reference_file = root
+        .get("reference")
+        .and_then(Node::as_str)
+        .expect("reference: <example file>");
+    let reference = std::fs::read_to_string(examples.join(reference_file)).unwrap();
+    let combine = root
+        .get("combine")
+        .and_then(Node::entries)
+        .map(|e| e.iter().map(|(_, v)| strings(Some(v))).collect())
+        .unwrap_or_default();
+    Corpus {
+        name: path.file_stem().unwrap().to_string_lossy().into_owned(),
+        reference,
+        minimum: root.get("minimum").and_then(Node::as_f64).unwrap_or(0.0) as usize,
+        same: strings(root.get("same")),
+        different: strings(root.get("different")),
+        combine,
+    }
+}
+
+/// Scenes made by joining one phrasing of each fact; each combination steps
+/// through the lists at a different rate, so all phrasings appear.
+fn combinations(lists: &[Vec<String>]) -> Vec<String> {
+    if lists.iter().any(Vec::is_empty) || lists.is_empty() {
+        return Vec::new();
+    }
+    const STEPS: [usize; 8] = [1, 3, 5, 7, 11, 13, 17, 19];
+    (0..COMBINATIONS)
+        .map(|k| {
+            lists
+                .iter()
+                .enumerate()
+                .map(|(i, l)| l[(k * STEPS[i % STEPS.len()] + i) % l.len()].as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+fn as_scene(prose: &str) -> String {
+    let indented: String = prose.lines().map(|l| format!("  {l}\n")).collect();
+    format!("scene: |\n{indented}")
+}
+
+fn corpora() -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/paraphrases");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "yml"))
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn paraphrases_mean_the_same_scene() {
+    let mut failures = Vec::new();
+    for path in corpora() {
+        let c = read_corpus(&path);
+        let want = meaning(&c.reference);
+        let generated = combinations(&c.combine);
+        let scenes: Vec<(String, &String)> = c
+            .same
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (format!("same[{i}]"), s))
+            .chain(
+                generated
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (format!("combined[{i}]"), s)),
+            )
+            .collect();
+        let mut understood = 0;
+        println!("\n{}: {} scenes", c.name, scenes.len());
+        for (label, prose) in &scenes {
+            let got = meaning(&as_scene(prose));
+            if got == want {
+                understood += 1;
+            } else {
+                println!("  {label}: {}", first_difference(&want, &got));
+            }
+        }
+        let mut confused = 0;
+        for (i, prose) in c.different.iter().enumerate() {
+            if meaning(&as_scene(prose)) == want {
+                confused += 1;
+                println!("  different[{i}]: read as the same scene");
+            }
+        }
+        println!(
+            "{}: {understood} of {} understood (minimum {}); {confused} near misses confused",
+            c.name,
+            scenes.len(),
+            c.minimum
+        );
+        if understood < c.minimum {
+            failures.push(format!(
+                "{}: {understood} understood, below the minimum {}",
+                c.name, c.minimum
+            ));
+        }
+        if confused > 0 {
+            failures.push(format!(
+                "{}: {confused} near misses read as the same scene",
+                c.name
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
