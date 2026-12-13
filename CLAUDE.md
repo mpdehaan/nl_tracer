@@ -74,11 +74,11 @@ where every caller reaches it. No second version unless the user chose it.
 
 ## Measure
 
-A code design estimates its net lines outside tests and counts the places one
-new thing is declared. A refactoring adds no net lines outside tests unless it
-adds a feature the user asked for; its commit message gives lines added and
-removed (`git diff --numstat`). Never judge speed by eye: time renders before
-and after; a slower change waits for the user's yes.
+A code design counts the places one new thing is declared. A refactoring
+adds no net lines outside tests unless it adds a feature the user asked for.
+Line counts are not given in designs, reports or commit messages. Never judge
+speed by eye: time renders before and after; a slower change waits for the
+user's yes.
 
 ## Who decides, asking and telling
 
@@ -102,7 +102,7 @@ Requests that arrive mid-work are folded in and each confirmed in the report.
 Every reply makes sense on its own, in plain American English addressed to
 "you", naming things by the words the scene language and the report use. A
 report is short, with one example: what was run, each item built or not, what
-is visible in the images and what only underneath, measured net lines, gaps,
+is visible in the images and what only underneath, gaps,
 decisions, and rules caught broken. Never call a feature working when only its
 plumbing runs, or good when Claude has not looked at the image.
 
@@ -127,8 +127,8 @@ ask before fixing the others.
 
 **Design.** Design the smallest whole, then check it against the rules. A
 design says what a person will write and see, the existing code it builds on,
-its files, types and tests, the places one new thing is declared, net lines by
-step, and one other way. Where a design repeats for many things (nouns,
+its files, types and tests, the places one new thing is declared, and one
+other way. Where a design repeats for many things (nouns,
 materials, lights), one is built end to end and shown before the rest.
 
 **Agents.** A design is written in the main conversation, by a subagent only
