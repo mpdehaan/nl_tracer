@@ -1,7 +1,7 @@
 # Phrase lists for examples/fuzziness/01_grid_spheres/: the test joins one
 # phrasing of each fact, in a fixed sequence of combinations, to make more
 # scenes that must mean what examples/01_grid_spheres.yml means. The folder's
-# files are scored too (see crates/tracer-scene/tests/paraphrases.rs).
+# files are scored too (see crates/tracer-lang/tests/paraphrases.rs).
 #
 # `minimum` is the number of `same-` files and combined scenes that must be
 # fully understood. It only goes up.

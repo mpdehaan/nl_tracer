@@ -58,7 +58,7 @@ mod tests {
     use crate::world::Entity;
 
     fn load(objects: Vec<Object>) -> (Vec<Entity>, crate::Report) {
-        let (w, r) = crate::load(&SceneFile::new(objects).to_yaml(), None).unwrap();
+        let (w, r) = crate::load(&SceneFile::new(objects).to_yaml()).unwrap();
         (w.entities, r)
     }
 

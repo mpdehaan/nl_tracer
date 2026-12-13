@@ -5,8 +5,9 @@ mod progress;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
+use tracer_lang::Compiled;
 use tracer_render::{RenderSettings, Scene, demo, output, render};
-use tracer_scene::Understanding;
+use tracer_scene::{Report, Understanding, World};
 
 const USAGE: &str = "\
 tracer: render scenes described in natural language
@@ -16,6 +17,9 @@ USAGE:
     tracer render --demo <name> [OPTIONS]  render a built-in demo: showcase, blackbody
     tracer explain <scene.yml> [--best-effort]
                                            show what was understood, without rendering
+    tracer compile <scene.yml> [--best-effort]
+                                           print the scene as exact keys only: the prose
+                                           turned into the keys a person could write
     tracer wishlist <scene.yml>... [--out <file.md>]
                                            list what wasn't understood across scenes, as an
                                            enhancement request for a person or for Claude
@@ -50,6 +54,7 @@ fn run(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("render") => render_cmd(&args[1..]),
         Some("explain") => explain_cmd(&args[1..]),
+        Some("compile") => compile_cmd(&args[1..]),
         Some("wishlist") => wishlist_cmd(&args[1..]),
         None | Some("help" | "--help" | "-h") => {
             print!("{USAGE}");
@@ -65,42 +70,73 @@ fn parse<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
         .map_err(|_| format!("{flag}: can't read '{value}'"))
 }
 
+fn compile_file(path: &Path, understanding: Option<Understanding>) -> Result<Compiled, String> {
+    let src =
+        std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+    tracer_lang::compile(&src, understanding).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A scene file as tracer reads every file: its prose compiled into exact
+/// keys, then loaded. The report holds what both steps found.
 fn load_file(
     path: &Path,
     understanding: Option<Understanding>,
-) -> Result<(tracer_scene::World, tracer_scene::Report), String> {
-    let src =
-        std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
-    tracer_scene::load(&src, understanding).map_err(|e| format!("{}: {e}", path.display()))
+) -> Result<(Compiled, World, Report), String> {
+    let mut compiled = compile_file(path, understanding)?;
+    let (world, loaded) = tracer_scene::load::load_document(&compiled.document, &compiled.origins);
+    let mut report = std::mem::take(&mut compiled.report);
+    report.entries.extend(loaded.entries);
+    Ok((compiled, world, report))
 }
 
-fn explain_cmd(args: &[String]) -> Result<(), String> {
+/// The one scene file and whether `--best-effort` was given.
+fn file_and_understanding<'a>(
+    args: &'a [String],
+    usage: &str,
+) -> Result<(&'a Path, Option<Understanding>), String> {
     let best_effort = args.iter().any(|a| a == "--best-effort");
     let files: Vec<&String> = args.iter().filter(|a| *a != "--best-effort").collect();
     let [file] = files.as_slice() else {
-        return Err("usage: tracer explain <scene.yml> [--best-effort]".into());
+        return Err(format!("usage: {usage}"));
     };
-    let (world, mut report) = load_file(
-        Path::new(file),
+    Ok((
+        Path::new(file.as_str()),
         best_effort.then_some(Understanding::BestEffort),
-    )?;
-    tracer_scene::compile(&world, &mut report);
+    ))
+}
+
+fn explain_cmd(args: &[String]) -> Result<(), String> {
+    let (file, understanding) =
+        file_and_understanding(args, "tracer explain <scene.yml> [--best-effort]")?;
+    let (compiled, world, mut report) = load_file(file, understanding)?;
+    tracer_scene::build(&world, &mut report);
     println!("what I understood\n-----------------\n{}", world.describe());
-    if !world.read_from_prose.is_empty() {
+    if !compiled.read.is_empty() {
         println!("read from the prose (the same as these exact keys):");
-        for line in &world.read_from_prose {
+        for line in &compiled.read {
             println!("  {line}");
         }
         println!();
     }
-    if !world.prose.is_empty() {
+    if !compiled.unread.is_empty() {
         println!("sentences not understood:");
-        for (at, text) in &world.prose {
+        for (at, text) in &compiled.unread {
             println!("  {at}: {}", text.replace('\n', " "));
         }
         println!();
     }
     print!("report\n------\n{report}");
+    Ok(())
+}
+
+fn compile_cmd(args: &[String]) -> Result<(), String> {
+    let (file, understanding) =
+        file_and_understanding(args, "tracer compile <scene.yml> [--best-effort]")?;
+    let compiled = compile_file(file, understanding)?;
+    print!("{}", compiled.document.to_yaml());
+    if !compiled.report.entries.is_empty() {
+        eprint!("{}", compiled.report);
+    }
     Ok(())
 }
 
@@ -119,20 +155,22 @@ fn wishlist_cmd(args: &[String]) -> Result<(), String> {
     }
     let mut loaded = Vec::new();
     for path in &files {
-        let (world, mut report) = load_file(path, None)?;
-        tracer_scene::compile(&world, &mut report);
+        let (compiled, world, mut report) = load_file(path, None)?;
+        tracer_scene::build(&world, &mut report);
         let name = path
             .file_name()
             .map_or("scene".into(), |s| s.to_string_lossy().into_owned());
-        loaded.push((name, world, report));
+        loaded.push((name, compiled, report));
     }
     let results: Vec<tracer_scene::wishlist::FileResult> = loaded
         .iter()
-        .map(|(name, world, report)| tracer_scene::wishlist::FileResult {
-            name,
-            report,
-            prose: &world.prose,
-        })
+        .map(
+            |(name, compiled, report)| tracer_scene::wishlist::FileResult {
+                name,
+                report,
+                prose: &compiled.unread,
+            },
+        )
         .collect();
     let text = tracer_scene::wishlist::wishlist(&results);
     match out {
@@ -202,8 +240,8 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
 
     let (name, scene, mut settings, mut exposure) = match (&file, &demo_name) {
         (Some(path), None) => {
-            let (world, mut report) = load_file(path, understanding)?;
-            let compiled = tracer_scene::compile(&world, &mut report);
+            let (_, world, mut report) = load_file(path, understanding)?;
+            let built = tracer_scene::build(&world, &mut report);
             if report.has_errors() || !quiet {
                 print!("{report}");
             }
@@ -213,7 +251,7 @@ fn render_cmd(args: &[String]) -> Result<(), String> {
             let name = path
                 .file_stem()
                 .map_or("scene".into(), |s| s.to_string_lossy().into_owned());
-            (name, compiled.scene, compiled.settings, compiled.exposure)
+            (name, built.scene, built.settings, built.exposure)
         }
         (None, Some(d)) => {
             let mut scene: Scene = demo::by_name(d)

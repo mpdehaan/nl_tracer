@@ -352,6 +352,16 @@ dependencies = [
 name = "tracer-cli"
 version = "0.1.0"
 dependencies = [
+ "tracer-lang",
+ "tracer-render",
+ "tracer-scene",
+]
+
+[[package]]
+name = "tracer-lang"
+version = "0.1.0"
+dependencies = [
+ "rust-stemmers",
  "tracer-render",
  "tracer-scene",
 ]
@@ -368,7 +378,6 @@ dependencies = [
 name = "tracer-scene"
 version = "0.1.0"
 dependencies = [
- "rust-stemmers",
  "saphyr",
  "tracer-render",
 ]

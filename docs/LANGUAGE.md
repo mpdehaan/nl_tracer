@@ -263,8 +263,9 @@ centered on `at`; a `color` list alternates like a checkerboard; `cells:
 
 ### Prose
 
-Prose in `scene:` and `details:` is read into exactly these keys;
-`tracer explain` prints what each sentence became. `camera:` and `ground:`
+Prose in `scene:` and `details:` is compiled into exactly these keys;
+`tracer compile` prints the whole file as exact keys, and `tracer explain`
+prints what each sentence became. `camera:` and `ground:`
 win over prose that says otherwise. Sentences not understood are reported
 whole. Reading works on meaning, not sentence shapes: word order, tense,
 voice, wordiness, typos and note-style lines all read the same (each typo

@@ -7,7 +7,7 @@
 //! `facts`), and the scores are printed. The number understood is a score
 //! that must not fall below the corpus's `minimum`.
 //!
-//! `make -f Makefile.dev paraphrases` prints each corpus's score and the first
+//! `cargo test -p tracer-lang --test paraphrases -- --nocapture` prints each corpus's score and the first
 //! difference of each scene not understood.
 
 mod facts;
@@ -23,7 +23,7 @@ const COMBINATIONS: usize = 64;
 /// What a scene means, as comparable lines: each object (shape, place, size,
 /// look), the floor and the camera.
 fn meaning(src: &str) -> Vec<String> {
-    let Ok((w, _)) = tracer_scene::load(src, None) else {
+    let Some(w) = load(src) else {
         return vec!["(does not load)".into()];
     };
     let mut lines: Vec<String> = facts::leaves(&w).iter().map(object_line).collect();
@@ -85,9 +85,16 @@ fn camera_line(w: &World) -> String {
     )
 }
 
+/// A scene file compiled and loaded, as tracer reads it; `None` when it is
+/// not a YAML file.
+fn load(src: &str) -> Option<World> {
+    let compiled = tracer_lang::compile(src, None).ok()?;
+    Some(tracer_scene::load::load_document(&compiled.document, &compiled.origins).0)
+}
+
 /// A scene's facts; a scene that does not load has none.
 fn scene_facts(src: &str) -> Vec<String> {
-    tracer_scene::load(src, None).map_or(Vec::new(), |(w, _)| facts::facts(&w))
+    load(src).map_or(Vec::new(), |w| facts::facts(&w))
 }
 
 /// The first line where two meanings differ, for the printout.

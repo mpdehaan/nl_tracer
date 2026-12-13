@@ -1,12 +1,12 @@
 //! Scene file → `World` plus a report. Never fails on content it doesn't
 //! understand; only a YAML syntax error stops loading.
 
+use crate::Understanding;
 use crate::appearance::{self, Appearance, Surface};
 use crate::color;
 use crate::font;
 use crate::node::{self, Node};
 use crate::phrase::{self, BuildWord, Definitions, Phrase, ShapeWord};
-use crate::prose::{self, Understanding};
 use crate::relation::{Beside, Context, Nesting, Placement, Side, Support, View};
 use crate::repeat;
 use crate::report::{Kind, Report};
@@ -149,12 +149,18 @@ fn unknown_word(word: &str, candidates: &[&str]) -> String {
 
 /// The size, in meters across, of a thing whose size is not given and whose
 /// kind has no typical size of its own.
-pub(crate) const TYPICAL_SIZE: f64 = 1.0;
+pub const TYPICAL_SIZE: f64 = 1.0;
 
-/// Reads a scene file. `understanding` (from the command line) wins over the
-/// file's `render: { understanding: … }`.
-pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, Report), String> {
-    let root = node::parse(src)?;
+/// Reads a scene file of exact keys. Prose (`scene:`, `details:`) is compiled
+/// into exact keys first, by `tracer-lang`.
+pub fn load(src: &str) -> Result<(World, Report), String> {
+    Ok(load_document(&node::parse(src)?, &[]))
+}
+
+/// Reads a scene file of exact keys already parsed. `origins` names, for each
+/// of `objects:` in turn, where it came from for the report (such as "scene,
+/// sentence 2"); objects past its end are named by their place in the list.
+pub fn load_document(root: &Node, origins: &[String]) -> (World, Report) {
     let mut w = World::default();
     let mut r = Report::default();
     let entries: &[(String, Node)] = match &root {
@@ -169,7 +175,7 @@ pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, R
                     other.kind()
                 ),
             );
-            return Ok((w, r));
+            return (w, r);
         }
     };
 
@@ -180,29 +186,18 @@ pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, R
         .map(|(_, v)| read_definitions(v, &mut r))
         .unwrap_or_default();
 
-    // How prose is read, before any prose is read.
-    let understanding = understanding.unwrap_or_else(|| {
-        entries
-            .iter()
-            .find(|(k, _)| k == "render")
-            .and_then(|(_, v)| v.get("understanding"))
-            .and_then(Node::as_str)
-            .and_then(Understanding::from_word)
-            .unwrap_or_default()
-    });
-
     let mut objects = Vec::new();
-    let mut said = prose::Reading::default();
-    let (mut ground_given, mut sky_given, mut camera_given) = (false, false, false);
+    let (mut ground_given, mut sky_given) = (false, false);
     for (key, value) in entries {
         match key.as_str() {
             "define" => {}
-            "scene" | "details" => read_prose(key, value, understanding, &mut said, &mut r),
-            "objects" => objects = read_objects(value, "objects", &defs, &mut r, 0),
-            "camera" => {
-                w.camera = read_camera(value, &mut w, &mut r);
-                camera_given = true;
-            }
+            "scene" | "details" => r.push(
+                Kind::Error,
+                key.as_str(),
+                "prose is compiled into exact keys before loading (tracer-lang)",
+            ),
+            "objects" => objects = read_top_objects(value, origins, &defs, &mut r),
+            "camera" => w.camera = read_camera(value, &mut r),
             "ground" | "floor" => {
                 w.ground = read_ground(key, value, &defs, &mut r);
                 ground_given = true;
@@ -233,39 +228,6 @@ pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, R
             ),
         }
     }
-    // Prose comes after the exact keys it agrees with: `camera:` and `ground:` win.
-    for (at, obj) in &said.objects {
-        w.read_from_prose.push(format!("{at}: {obj}"));
-    }
-    if let Some(camera) = &said.camera {
-        w.read_from_prose.push(format!("camera: {camera}"));
-        if camera_given {
-            r.push(
-                Kind::Warning,
-                "camera",
-                "the prose also places the camera; `camera:` wins",
-            );
-        } else {
-            w.camera = read_camera(camera, &mut w, &mut r);
-        }
-    }
-    if let Some(ground) = &said.ground {
-        w.read_from_prose.push(format!("ground: {ground}"));
-        if ground_given {
-            r.push(
-                Kind::Warning,
-                "ground",
-                "the prose also describes the floor; `ground:` wins",
-            );
-        } else {
-            w.ground = read_ground("ground", ground, &defs, &mut r);
-            ground_given = true;
-        }
-    }
-    for (at, obj) in &said.objects {
-        objects.extend(read_item(at, objects.len(), obj, &defs, &mut r, 0));
-    }
-    w.prose = said.unread;
     if !ground_given {
         w.ground = Some(Ground {
             height: 0.0,
@@ -288,48 +250,7 @@ pub fn load(src: &str, understanding: Option<Understanding>) -> Result<(World, R
         nesting: Nesting::Scene,
     };
     w.entities = place(objects, &ctx, "objects", true, &mut r);
-    Ok((w, r))
-}
-
-fn read_prose(
-    key: &str,
-    value: &Node,
-    understanding: Understanding,
-    said: &mut prose::Reading,
-    r: &mut Report,
-) {
-    let mut add = |at: String, text: &str, r: &mut Report| {
-        let reading = prose::read(&at, text, understanding, r);
-        said.objects.extend(reading.objects);
-        said.unread.extend(reading.unread);
-        if reading.camera.is_some() {
-            said.camera = reading.camera;
-        }
-        if reading.ground.is_some() {
-            said.ground = reading.ground;
-        }
-    };
-    match value {
-        Node::Str(s) => add(key.to_string(), s, r),
-        Node::List(items) => {
-            for (i, item) in items.iter().enumerate() {
-                match item.as_str() {
-                    Some(s) => add(format!("{key}[{i}]"), s, r),
-                    None => r.push(
-                        Kind::Error,
-                        format!("{key}[{i}]"),
-                        format!("expected text, found {}", item.kind()),
-                    ),
-                }
-            }
-        }
-        Node::Null => {}
-        other => r.push(
-            Kind::Error,
-            key,
-            format!("expected text, found {}", other.kind()),
-        ),
-    }
+    (w, r)
 }
 
 fn read_definitions(value: &Node, r: &mut Report) -> Definitions {
@@ -519,6 +440,29 @@ struct Pending {
     at: Option<(f64, Option<f64>, f64)>,
     /// An outline to fit around a sibling: (its name, margin, corner radius).
     around: Option<(String, Option<f64>, Option<f64>)>,
+}
+
+/// The scene's own `objects:`, each named for the report by its origin.
+fn read_top_objects(
+    value: &Node,
+    origins: &[String],
+    defs: &Definitions,
+    r: &mut Report,
+) -> Vec<Pending> {
+    let Node::List(items) = value else {
+        return read_objects(value, "objects", defs, r, 0);
+    };
+    items
+        .iter()
+        .enumerate()
+        .flat_map(|(i, item)| {
+            let at = origins
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| format!("objects[{i}]"));
+            read_item(&at, i, item, defs, r, 0)
+        })
+        .collect()
 }
 
 fn read_objects(
@@ -1505,7 +1449,7 @@ fn read_target(n: &Node) -> Result<Target, String> {
     }
 }
 
-fn read_camera(value: &Node, w: &mut World, r: &mut Report) -> CameraDesc {
+fn read_camera(value: &Node, r: &mut Report) -> CameraDesc {
     let mut c = CameraDesc::default();
     let entries = match value {
         Node::Map(m) => m,
@@ -1513,9 +1457,11 @@ fn read_camera(value: &Node, w: &mut World, r: &mut Report) -> CameraDesc {
             r.push(
                 Kind::NotYet,
                 "camera",
-                "camera prose isn't read yet (M2); framed automatically",
+                format!(
+                    "camera prose isn't read yet (M2): \"{}\"; framed automatically",
+                    s.trim()
+                ),
             );
-            w.prose.push(("camera".into(), s.trim().to_string()));
             return c;
         }
         other => {
@@ -1803,7 +1749,7 @@ fn read_render(value: &Node, w: &mut World, r: &mut Report) {
             }
             "exposure" => num.map_or_else(&mut need_number, |n| o.exposure = n),
             "clamp" | "firefly_clamp" => num.map_or_else(&mut need_number, |n| o.clamp = n.max(0.0)),
-            // Used before prose is read (see `load`); here it is only checked.
+            // Used when prose is compiled; here it is only checked.
             "understanding" => {
                 if v.as_str().and_then(Understanding::from_word).is_none() {
                     r.push(Kind::Unknown, &here, "known: strict, best-effort");
@@ -1856,7 +1802,7 @@ mod tests {
 
     /// Loads a scene file whose top-level keys are `entries`.
     fn load_keys<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> (World, Report) {
-        load(&Node::map(entries).to_yaml(), None).unwrap()
+        load(&Node::map(entries).to_yaml()).unwrap()
     }
 
     /// Loads a scene file with only these `objects:`.
@@ -1928,7 +1874,6 @@ mod tests {
     #[test]
     fn nothing_is_dropped_silently() {
         let (w, r) = load_keys([
-            ("scene", "A boy opens a mailbox.".into()),
             ("wibble", 3.0.into()),
             (
                 "objects",
@@ -1942,24 +1887,19 @@ mod tests {
                 ]),
             ),
         ]);
-        assert_eq!(w.prose.len(), 1);
         let unknown = kinds(&r, Kind::Unknown);
-        assert_eq!(
-            unknown[0],
-            "scene, sentence 1: not understood: \"A boy opens a mailbox\""
-        );
         assert!(
-            unknown[1].starts_with("wibble: 'wibble' is not a section"),
+            unknown[0].starts_with("wibble: 'wibble' is not a section"),
             "{unknown:?}"
         );
-        assert_eq!(unknown[2], "objects[0].is: 'weathered'");
-        assert_eq!(unknown[3], "objects[0].is: 'teak' (did you mean 'teal'?)");
+        assert_eq!(unknown[1], "objects[0].is: 'weathered'");
+        assert_eq!(unknown[2], "objects[0].is: 'teak' (did you mean 'teal'?)");
         assert_eq!(
-            unknown[4],
+            unknown[3],
             "objects[1].sparkle: 'sparkle' is not an object setting"
         );
         assert_eq!(
-            unknown[5],
+            unknown[4],
             "objects[1].colr: 'colr' (did you mean 'color'?) is not an object setting"
         );
         assert_eq!(

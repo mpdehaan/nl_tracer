@@ -38,6 +38,9 @@ draft: build  ## a quick low-resolution render of SCENE= into out/draft/
 explain: build  ## what tracer understood from SCENE=, and what it did not
 	$(TRACER) explain $(SCENE)
 
+compile: build  ## SCENE= as exact keys only: its prose turned into the keys a person could write
+	$(TRACER) compile $(SCENE)
+
 wishlist: build  ## what to build next, from every example (or the files in SCENES=)
 	$(TRACER) wishlist $(or $(SCENES),examples/*.yml)
 

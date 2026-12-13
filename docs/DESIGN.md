@@ -42,8 +42,10 @@ Image + report         PNG and "what I understood" (unknown words, inventions, w
 Every arrow can be dumped for debugging. The **report** matters as much as the image:
 it is how vocabulary grows.
 
-The language front end never talks to the renderer directly. Both depend on the
-semantic graph (crate `tracer-scene`, M1).
+The language front end never talks to the renderer directly. Prose is
+compiled into exact keys first (crate `tracer-lang`; `tracer compile` prints
+the result), so prose and keys reach the semantic graph (crate
+`tracer-scene`) by one path.
 
 ## 3. Scene file (provisional)
 
@@ -603,7 +605,9 @@ Physically based light transport, upgraded as scenes demand it:
 ## 10. Crates
 
 - `tracer-render`: spectral light transport, geometry, materials, image output (M0).
-- `tracer-scene`: semantic scene graph and render-scene builder (M1).
-- `tracer-lang`: normalizer, lexicon, parser, coreference, report (M2–M3).
+- `tracer-scene`: exact keys (the file format, `scene_file.rs` to build it in
+  code), the semantic scene graph and the render-scene builder (M1).
+- `tracer-lang`: the prose compiler: words, phrasings, references, into exact
+  keys (M2–M3).
 - `tracer-concepts`: scene types, generators, body plans, phenomena (M4+).
 - `tracer-cli`: the `tracer` command.

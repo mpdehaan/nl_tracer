@@ -191,19 +191,18 @@ mod tests {
     use crate::world::World;
 
     fn load<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> (World, Report) {
-        crate::load::load(&Node::map(entries).to_yaml(), None).unwrap()
+        crate::load::load(&Node::map(entries).to_yaml()).unwrap()
     }
 
     #[test]
     fn gathers_and_counts_across_files() {
-        let (a, ra) = load([
-            (
-                "objects",
-                Node::List(vec!["a weathered teak bench".into(), "a teak table".into()]),
-            ),
-            ("scene", "a boy waves".into()),
-        ]);
-        let (b, rb) = load([(
+        let (_, ra) = load([(
+            "objects",
+            Node::List(vec!["a weathered teak bench".into(), "a teak table".into()]),
+        )]);
+        // Prose not understood comes from compiling; here, as it would arrive.
+        let unread = [("scene".to_string(), "a boy waves".to_string())];
+        let (_, rb) = load([(
             "objects",
             Node::List(vec![Node::map([
                 ("name", "x".into()),
@@ -215,12 +214,12 @@ mod tests {
             FileResult {
                 name: "a.yml",
                 report: &ra,
-                prose: &a.prose,
+                prose: &unread,
             },
             FileResult {
                 name: "b.yml",
                 report: &rb,
-                prose: &b.prose,
+                prose: &[],
             },
         ]);
         assert!(
@@ -236,7 +235,7 @@ mod tests {
 
     #[test]
     fn nothing_to_ask_for() {
-        let (w, r) = load([
+        let (_, r) = load([
             ("objects", Node::List(vec!["red sphere".into()])),
             ("sky", "clear".into()),
             ("ground", "matte green".into()),
@@ -244,7 +243,7 @@ mod tests {
         let text = wishlist(&[FileResult {
             name: "ok.yml",
             report: &r,
-            prose: &w.prose,
+            prose: &[],
         }]);
         assert!(text.contains("Nothing to ask for"), "{text}");
     }

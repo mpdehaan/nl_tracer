@@ -2,8 +2,9 @@
 
 use saphyr::{LoadableYamlNode, ScalarOwned, YamlOwned};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Node {
+    #[default]
     Null,
     Bool(bool),
     Num(f64),

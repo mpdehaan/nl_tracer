@@ -6,6 +6,5 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-rust-stemmers = "1.2.0"
 saphyr = "0.4"
 tracer-render = { path = "../tracer-render" }

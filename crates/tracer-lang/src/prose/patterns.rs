@@ -9,10 +9,10 @@
 //! in plain words and stemmed when first used.
 
 use super::words::{Token, stem};
-use crate::color;
-use crate::relation::Side;
-use crate::units;
 use std::sync::LazyLock;
+use tracer_scene::color;
+use tracer_scene::relation::Side;
+use tracer_scene::units;
 
 /// A place in prose. "the origin" and "x 3, z 1" are on the floor; a point
 /// with three numbers is exact.

@@ -10,13 +10,13 @@ use tracer_render::{
     CameraSpec, Mat3, RenderSettings, Scene, Sdf, Shape, Spectrum, Transform, Vec3,
 };
 
-pub struct Compiled {
+pub struct Built {
     pub scene: Scene,
     pub settings: RenderSettings,
     pub exposure: f64,
 }
 
-pub fn compile(w: &World, r: &mut Report) -> Compiled {
+pub fn build(w: &World, r: &mut Report) -> Built {
     let o = &w.output;
     let aspect = o.width.max(1) as f64 / o.height.max(1) as f64;
     let sky = match &w.sky {
@@ -79,7 +79,7 @@ pub fn compile(w: &World, r: &mut Report) -> Compiled {
         clamp: o.clamp,
         denoise: o.denoise,
     };
-    Compiled {
+    Built {
         scene,
         settings,
         exposure: o.exposure,
@@ -456,7 +456,7 @@ mod tests {
     use crate::node::Node;
 
     fn load<'a>(entries: impl IntoIterator<Item = (&'a str, Node)>) -> (World, Report) {
-        crate::load::load(&Node::map(entries).to_yaml(), None).unwrap()
+        crate::load::load(&Node::map(entries).to_yaml()).unwrap()
     }
 
     #[test]
@@ -469,7 +469,7 @@ mod tests {
             ("sky", "none".into()),
             ("ground", "none".into()),
         ]);
-        let c = compile(&w, &mut r);
+        let c = build(&w, &mut r);
         assert_eq!(c.scene.primitive_count(), 2);
         assert!(c.scene.camera.position.z > 1.0);
         assert!(r.of(Kind::Invented).any(|e| e.at == "camera.position"));
@@ -481,7 +481,7 @@ mod tests {
             ("objects", Node::List(vec!["red sphere".into()])),
             ("camera", Node::map([("look_at", "teapot".into())])),
         ]);
-        compile(&w, &mut r);
+        build(&w, &mut r);
         assert!(r.of(Kind::Unknown).any(|e| e.message.contains("teapot")));
     }
 
@@ -515,7 +515,7 @@ mod tests {
                 ]),
             ),
         ]);
-        let c = compile(&w, &mut r);
+        let c = build(&w, &mut r);
         // 1 cube + 12 edges, 30 edges, 32 edges, 2 grouped, 1 combined.
         assert_eq!(c.scene.primitive_count(), 13 + 30 + 32 + 2 + 1, "{r}");
     }

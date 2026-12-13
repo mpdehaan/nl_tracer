@@ -519,11 +519,11 @@ fn typical_gap(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_file::{Camera, Grid, Object, SceneFile};
+    use crate::scene_file::{Camera, Grid, Look, Object, SceneFile};
     use crate::world::Form;
 
     fn load(scene: SceneFile) -> (Vec<Entity>, Report) {
-        let (w, r) = crate::load(&scene.to_yaml(), None).unwrap();
+        let (w, r) = crate::load(&scene.to_yaml()).unwrap();
         (w.entities, r)
     }
 
@@ -560,7 +560,7 @@ mod tests {
         let grid = Grid {
             rows: 3,
             columns: 3,
-            spacing: 1.0,
+            spacing: Some(1.0),
         };
         let es = loaded(vec![
             Object::grid("sphere", grid, "sphere").across(0.4),
@@ -584,8 +584,8 @@ mod tests {
                 .beside(Side::Right, "ball", Some(1.0)),
         ])
         .camera(Camera {
-            position: [8.0, 2.0, 0.0],
-            look_at: [0.0, 0.0, 0.0],
+            position: Some([8.0, 2.0, 0.0]),
+            look_at: Some(Look::Point([0.0, 0.0, 0.0])),
         });
         let (es, _) = load(scene);
         assert!(

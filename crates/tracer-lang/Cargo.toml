@@ -1,0 +1,11 @@
+[package]
+name = "tracer-lang"
+description = "The prose compiler: scene descriptions in words into exact keys"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+rust-stemmers = "1.2.0"
+tracer-render = { path = "../tracer-render" }
+tracer-scene = { path = "../tracer-scene" }

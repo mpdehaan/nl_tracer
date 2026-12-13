@@ -11,8 +11,9 @@ order of importance.
 tracer is a physically based (spectral path-tracing) renderer driven by scene
 files written in prose, short phrases or exact keys, mixed freely. What words
 mean lives in code: a growing library of concepts. Rust: one Cargo workspace,
-a crate a layer (`tracer-render` light transport, `tracer-scene` language and
-the semantic graph, `tracer-cli` the command). Repository:
+a crate a layer (`tracer-render` light transport, `tracer-scene` exact keys
+and the semantic graph, `tracer-lang` the prose compiler into exact keys,
+`tracer-cli` the command). Repository:
 `git@github.com:mpdehaan/nl_tracer.git` (remote `origin`).
 
 **Read when the work needs it:** architecture and the catalog of things to

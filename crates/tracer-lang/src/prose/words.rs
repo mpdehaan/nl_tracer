@@ -5,9 +5,9 @@
 //! with irregular verbs first), so tense and voice stop mattering: "sits",
 //! "sat" and "sitting" all compare as "sit".
 
-use crate::units;
 use rust_stemmers::{Algorithm, Stemmer};
 use std::sync::LazyLock;
+use tracer_scene::units;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Token {
@@ -346,7 +346,7 @@ fn correction(word: &str, is_word: &dyn Fn(&str) -> bool) -> Option<String> {
         if !is_word(&candidate) {
             continue;
         }
-        let d = crate::phrase::edit_distance(word, &candidate);
+        let d = tracer_scene::phrase::edit_distance(word, &candidate);
         if d != 1 {
             continue;
         }

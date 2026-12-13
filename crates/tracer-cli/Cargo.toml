@@ -12,3 +12,4 @@ path = "src/main.rs"
 [dependencies]
 tracer-render = { path = "../tracer-render" }
 tracer-scene = { path = "../tracer-scene" }
+tracer-lang = { path = "../tracer-lang" }

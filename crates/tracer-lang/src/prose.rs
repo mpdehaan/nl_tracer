@@ -18,58 +18,29 @@
 mod patterns;
 mod words;
 
-use crate::load::TYPICAL_SIZE;
-use crate::node::Node;
-use crate::phrase::{self, ShapeWord};
-use crate::relation::Side;
-use crate::report::{Kind, Report};
-use crate::{color, units};
 use patterns::{Amount, Cell, Fact, Found, Gap, Named, Place, Target};
 use std::collections::HashSet;
 use std::sync::LazyLock;
+use tracer_scene::Understanding;
+use tracer_scene::load::TYPICAL_SIZE;
+use tracer_scene::phrase::{self, ShapeWord};
+use tracer_scene::relation::{Beside, Side};
+use tracer_scene::report::{Kind, Report};
+use tracer_scene::scene_file::{At, Camera, CellChange as CellKeys, Grid, Look, Object};
+use tracer_scene::{color, units};
 use words::Token;
-
-/// How hard reading tries when words are vague or something is missing.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Understanding {
-    /// Only what is said; the rest is reported as not understood.
-    #[default]
-    Strict,
-    /// Guesses what was meant ("a grid" is 5 by 5); each guess is reported.
-    BestEffort,
-}
-
-impl Understanding {
-    const WORDS: [(Understanding, &'static str); 2] = [
-        (Understanding::Strict, "strict"),
-        (Understanding::BestEffort, "best-effort"),
-    ];
-
-    pub fn from_word(word: &str) -> Option<Self> {
-        Self::WORDS
-            .iter()
-            .find(|(_, w)| *w == word)
-            .map(|(u, _)| *u)
-    }
-
-    pub fn label(self) -> &'static str {
-        Self::WORDS
-            .iter()
-            .find(|(u, _)| *u == self)
-            .map_or("", |(_, w)| w)
-    }
-}
 
 /// The grid guessed when no count is given (an odd count, so it has a middle).
 const GUESSED_GRID: (usize, usize) = (5, 5);
 
-/// What prose said, as descriptions for the ordinary readers.
+/// What prose said, as exact keys.
 #[derive(Debug, Default)]
 pub struct Reading {
-    /// Objects: report path and description (exactly what `objects:` holds).
-    pub objects: Vec<(String, Node)>,
-    pub camera: Option<Node>,
-    pub ground: Option<Node>,
+    /// Objects: where each was said (for the report) and its exact keys.
+    pub objects: Vec<(String, Object)>,
+    pub camera: Option<Camera>,
+    /// The floor, as a phrase.
+    pub ground: Option<String>,
     /// Sentences that were not understood at all: (where, text).
     pub unread: Vec<(String, String)>,
 }
@@ -291,7 +262,7 @@ impl Draft {
 }
 
 #[derive(Default)]
-struct Camera {
+struct CameraDraft {
     position: Option<Place>,
     look_at: Option<Target>,
 }
@@ -299,7 +270,7 @@ struct Camera {
 struct Reader<'r> {
     drafts: Vec<Draft>,
     understanding: Understanding,
-    camera: Option<Camera>,
+    camera: Option<CameraDraft>,
     ground: Vec<String>,
     /// The last thing named, for "it".
     focus: Option<Referent>,
@@ -576,7 +547,7 @@ impl Reader<'_> {
         };
         match kind {
             NounKind::Camera => {
-                self.camera.get_or_insert_with(Camera::default);
+                self.camera.get_or_insert_with(CameraDraft::default);
                 return Referent::Camera;
             }
             NounKind::Ground => return Referent::Ground,
@@ -792,10 +763,12 @@ impl Reader<'_> {
         let is_thing = |r: Referent| matches!(r, Referent::Draft(_) | Referent::Cell(..));
         match &f.fact {
             Fact::LookAt(t) => {
-                self.camera.get_or_insert_with(Camera::default).look_at = Some(t.clone())
+                self.camera.get_or_insert_with(CameraDraft::default).look_at = Some(t.clone())
             }
             Fact::From(p) => {
-                self.camera.get_or_insert_with(Camera::default).position = Some(p.clone())
+                self.camera
+                    .get_or_insert_with(CameraDraft::default)
+                    .position = Some(p.clone())
             }
             Fact::Grid(..)
             | Fact::Spacing(_)
@@ -842,7 +815,9 @@ impl Reader<'_> {
                     is_thing(r) || r == Referent::Camera
                 }) {
                     Some(Referent::Camera) => {
-                        self.camera.get_or_insert_with(Camera::default).position = Some(p.clone())
+                        self.camera
+                            .get_or_insert_with(CameraDraft::default)
+                            .position = Some(p.clone())
                     }
                     Some(Referent::Draft(d)) => self.drafts[d].at = Some(p.clone()),
                     // "at position (3,3)" said of a grid cell: row 3, column 3.
@@ -1056,50 +1031,46 @@ impl Reader<'_> {
             .iter()
             .zip(&names)
             .filter_map(|(d, name)| {
-                let (path, mut node) = draft_node(d, name, understanding, r)?;
-                if let (Some((side, other, by)), Node::Map(fields)) = (d.beside, &mut node) {
-                    let mut to = vec![(
-                        "object".to_string(),
-                        Node::Str(name_of(&drafts, &names, other, understanding)),
-                    )];
-                    if let Some(by) = by {
-                        let meters = match by {
-                            By::Length(m) => m,
-                            By::Spacing(k, g) => k * spacing_of(&drafts[g]),
-                        };
-                        to.push(("by".into(), Node::Num(tidy(meters))));
-                    }
-                    fields.push((side.key().into(), Node::Map(to)));
+                let (path, mut object) = draft_object(d, name, understanding, r)?;
+                if let Some((side, other, by)) = d.beside {
+                    let by = by.map(|by| match by {
+                        By::Length(m) => tidy(m),
+                        By::Spacing(k, g) => tidy(k * spacing_of(&drafts[g])),
+                    });
+                    object.placement.beside = Some(Beside {
+                        side,
+                        object: name_of(&drafts, &names, other, understanding),
+                        by,
+                    });
                 }
-                Some((path, node))
+                Some((path, object))
             })
             .collect();
-        let camera = camera.map(|c| {
-            let mut fields = Vec::new();
-            if let Some(p) = &c.position {
-                fields.push(("position".to_string(), exact(p)));
-            }
-            match &c.look_at {
-                Some(Target::Place(p)) => fields.push(("look_at".into(), exact(p))),
+        let camera = camera.map(|c| Camera {
+            position: c.position.as_ref().map(exact),
+            look_at: match &c.look_at {
+                Some(Target::Place(p)) => Some(Look::Point(exact(p))),
                 Some(Target::Thing(stem)) => match drafts.iter().zip(&names).rev().find(|(d, _)| {
                     words::stem(&d.noun) == *stem
                         || (d.group.is_some() && GROUP.iter().any(|g| words::stem(g) == *stem))
                 }) {
-                    Some((_, name)) => fields.push(("look_at".into(), Node::Str(name.clone()))),
-                    None => r.push(
-                        Kind::Unknown,
-                        "camera",
-                        format!("the camera looks at \"{stem}\", which was not described"),
-                    ),
+                    Some((_, name)) => Some(Look::Thing(name.clone())),
+                    None => {
+                        r.push(
+                            Kind::Unknown,
+                            "camera",
+                            format!("the camera looks at \"{stem}\", which was not described"),
+                        );
+                        None
+                    }
                 },
-                None => {}
-            }
-            Node::Map(fields)
+                None => None,
+            },
         });
         Reading {
             objects,
             camera,
-            ground: (!ground.is_empty()).then(|| Node::Str(ground.join(" "))),
+            ground: (!ground.is_empty()).then(|| ground.join(" ")),
             unread,
         }
     }
@@ -1151,7 +1122,7 @@ fn spacing_of(d: &Draft) -> f64 {
     d.group
         .as_ref()
         .and_then(|g| g.spacing)
-        .unwrap_or_else(|| crate::repeat::spacing_for(d.size))
+        .unwrap_or_else(|| tracer_scene::repeat::spacing_for(d.size))
 }
 
 /// Rows and columns: said, from a square count ("twenty-five"), or guessed
@@ -1169,30 +1140,28 @@ fn given_shape(g: &Group) -> Option<(usize, usize)> {
 }
 
 /// A place where it is used as an exact point (the camera).
-fn exact(p: &Place) -> Node {
-    let v = match p {
+fn exact(p: &Place) -> [f64; 3] {
+    match p {
         Place::Floor(x, z) => [*x, 0.0, *z],
         Place::Exact(v) => *v,
-    };
-    Node::List(v.iter().map(|&n| Node::Num(n)).collect())
+    }
 }
 
 /// A place where it is used for an object: on the floor, or exact.
-fn at(p: &Place) -> Node {
-    let v: Vec<f64> = match p {
-        Place::Floor(x, z) => vec![*x, *z],
-        Place::Exact(v) => v.to_vec(),
-    };
-    Node::List(v.into_iter().map(Node::Num).collect())
+fn at(p: &Place) -> At {
+    match p {
+        Place::Floor(x, z) => At::Floor(*x, *z),
+        Place::Exact([x, y, z]) => At::Point(*x, *y, *z),
+    }
 }
 
-/// A draft as the fields `objects:` takes; `None`, reported, when it can't be.
-fn draft_node(
+/// A draft as the exact keys of an object; `None`, reported, when it can't be.
+fn draft_object(
     d: &Draft,
     name: &str,
     understanding: Understanding,
     r: &mut Report,
-) -> Option<(String, Node)> {
+) -> Option<(String, Object)> {
     let description = d
         .words
         .iter()
@@ -1200,11 +1169,14 @@ fn draft_node(
         .chain(Some(d.noun.as_str()).filter(|n| !n.is_empty()))
         .collect::<Vec<_>>()
         .join(" ");
-    let mut fields = vec![("name".to_string(), Node::Str(name.to_string()))];
+    let common = |o: Object| Object {
+        size: d.size.map(tracer_scene::scene_file::Size::Across),
+        at: d.at.as_ref().map(at),
+        scale: d.scale,
+        ..o
+    };
     let Some(g) = &d.group else {
-        fields.push(("is".into(), Node::Str(description)));
-        push_common(&mut fields, d);
-        return Some((d.path.clone(), Node::Map(fields)));
+        return Some((d.path.clone(), common(Object::new(name, &description))));
     };
     let shape = match given_shape(g) {
         None if understanding == Understanding::BestEffort => {
@@ -1234,68 +1206,48 @@ fn draft_node(
         );
         return None;
     }
-    let mut grid = vec![
-        ("rows".to_string(), Node::Num(rows as f64)),
-        ("columns".to_string(), Node::Num(columns as f64)),
-    ];
-    if let Some(s) = g.spacing {
-        grid.push(("spacing".into(), Node::Num(s)));
-    }
-    fields.push(("grid".into(), Node::Map(grid)));
     // "a grid of red and blue spheres": the colors alternate; no member is
     // red as a whole.
-    let description = description
+    let of = description
         .split(' ')
         .filter(|w| !g.colors.iter().any(|c| c == w))
         .collect::<Vec<_>>()
         .join(" ");
-    fields.push(("of".into(), Node::Str(description)));
-    if !g.colors.is_empty() {
-        fields.push((
-            "color".into(),
-            Node::List(g.colors.iter().map(|c| Node::Str(c.clone())).collect()),
-        ));
-    }
-    if !g.cells.is_empty() {
-        // "the middle" and "(3,3)" can be the same cell: one entry each.
-        let mut merged: Vec<((usize, usize), CellChange)> = Vec::new();
-        for (cell, change) in &g.cells {
-            let at = match cell {
-                Cell::Center => (rows.div_ceil(2), columns.div_ceil(2)),
-                Cell::At(r, c) => (*r, *c),
-            };
-            match merged.iter_mut().find(|(x, _)| *x == at) {
-                Some((_, m)) => {
-                    m.words.extend(
-                        change
-                            .words
-                            .iter()
-                            .filter(|w| !m.words.contains(w))
-                            .cloned()
-                            .collect::<Vec<_>>(),
-                    );
-                    m.scale = change.scale.or(m.scale);
-                }
-                None => merged.push((at, change.clone())),
+    let grid = Grid {
+        rows,
+        columns,
+        spacing: g.spacing,
+    };
+    let mut object = Object::grid(name, grid, &of);
+    object.colors = g.colors.clone();
+    // "the middle" and "(3,3)" can be the same cell: one entry each.
+    for (cell, change) in &g.cells {
+        let at = match cell {
+            Cell::Center => (rows.div_ceil(2), columns.div_ceil(2)),
+            Cell::At(r, c) => (*r, *c),
+        };
+        let index = object
+            .cells
+            .iter()
+            .position(|(x, _)| *x == at)
+            .unwrap_or_else(|| {
+                object.cells.push((at, CellKeys::default()));
+                object.cells.len() - 1
+            });
+        let keys = &mut object.cells[index].1;
+        let mut words: Vec<&str> = keys
+            .is
+            .as_deref()
+            .map_or(Vec::new(), |w| w.split(' ').collect());
+        for w in &change.words {
+            if !words.contains(&w.as_str()) {
+                words.push(w);
             }
         }
-        let cells = merged
-            .iter()
-            .map(|((row, column), change)| {
-                let mut f = Vec::new();
-                if !change.words.is_empty() {
-                    f.push(("is".to_string(), Node::Str(change.words.join(" "))));
-                }
-                if let Some(s) = change.scale {
-                    f.push(("scale".to_string(), Node::Num(s)));
-                }
-                (format!("{row},{column}"), Node::Map(f))
-            })
-            .collect();
-        fields.push(("cells".into(), Node::Map(cells)));
+        keys.is = (!words.is_empty()).then(|| words.join(" "));
+        keys.scale = change.scale.or(keys.scale);
     }
-    push_common(&mut fields, d);
-    Some((d.path.clone(), Node::Map(fields)))
+    Some((d.path.clone(), common(object)))
 }
 
 /// A worked-out number to three places, as a person would write it.
@@ -1307,7 +1259,7 @@ fn tidy(x: f64) -> f64 {
 fn size_of(drafts: &[Draft], r: Referent) -> f64 {
     let own = |d: &Draft| {
         let typical = match &d.group {
-            Some(g) => crate::repeat::member_size(g.spacing),
+            Some(g) => tracer_scene::repeat::member_size(g.spacing),
             None => TYPICAL_SIZE,
         };
         d.size.unwrap_or(typical) * d.scale.unwrap_or(1.0)
@@ -1324,18 +1276,6 @@ fn size_of(drafts: &[Draft], r: Referent) -> f64 {
             own(&drafts[d]) * scale
         }
         _ => TYPICAL_SIZE,
-    }
-}
-
-fn push_common(fields: &mut Vec<(String, Node)>, d: &Draft) {
-    if let Some(s) = d.size {
-        fields.push(("size".into(), Node::Num(s)));
-    }
-    if let Some(p) = &d.at {
-        fields.push(("at".into(), at(p)));
-    }
-    if let Some(s) = d.scale {
-        fields.push(("scale".into(), Node::Num(s)));
     }
 }
 
@@ -1452,22 +1392,47 @@ fn spoken(tokens: &[Token]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracer_scene::node::Node;
 
-    fn read_text(text: &str) -> (Reading, Report) {
+    /// A reading as the exact keys it writes, to check key by key.
+    struct Keys {
+        objects: Vec<(String, Node)>,
+        camera: Option<Node>,
+        ground: Option<Node>,
+        unread: Vec<(String, String)>,
+    }
+
+    fn keys(reading: Reading) -> Keys {
+        Keys {
+            objects: reading
+                .objects
+                .iter()
+                .map(|(at, o)| (at.clone(), o.to_node()))
+                .collect(),
+            camera: reading.camera.map(|c| c.to_node()),
+            ground: reading.ground.map(Node::Str),
+            unread: reading.unread,
+        }
+    }
+
+    fn read_text(text: &str) -> (Keys, Report) {
         let mut r = Report::default();
-        (read("scene", text, Understanding::Strict, &mut r), r)
+        (keys(read("scene", text, Understanding::Strict, &mut r)), r)
     }
 
     fn num(n: f64) -> Node {
         Node::Num(n)
     }
 
-    fn read_loosely(text: &str) -> (Reading, Report) {
+    fn read_loosely(text: &str) -> (Keys, Report) {
         let mut r = Report::default();
-        (read("scene", text, Understanding::BestEffort, &mut r), r)
+        (
+            keys(read("scene", text, Understanding::BestEffort, &mut r)),
+            r,
+        )
     }
 
-    fn center(reading: &Reading) -> Option<&Node> {
+    fn center(reading: &Keys) -> Option<&Node> {
         reading.objects[0].1.get("cells").and_then(|c| c.get("3,3"))
     }
 
@@ -1580,7 +1545,7 @@ mod tests {
         );
     }
 
-    fn beside(reading: &Reading, name: &str, key: &str) -> Option<Node> {
+    fn beside(reading: &Keys, name: &str, key: &str) -> Option<Node> {
         reading
             .objects
             .iter()
@@ -1588,12 +1553,12 @@ mod tests {
             .and_then(|(_, o)| o.get(key).cloned())
     }
 
+    /// A side relation as written: the name alone, or with how far.
     fn to(object: &str, by: Option<f64>) -> Option<Node> {
-        let mut fields = vec![("object".to_string(), Node::Str(object.into()))];
-        if let Some(m) = by {
-            fields.push(("by".into(), num(m)));
-        }
-        Some(Node::Map(fields))
+        Some(match by {
+            None => object.into(),
+            Some(m) => Node::map([("object", object.into()), ("by", num(m))]),
+        })
     }
 
     #[test]

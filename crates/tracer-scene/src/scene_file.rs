@@ -2,15 +2,47 @@
 //! YAML text, and what `to_node` turns into the exact keys a person would
 //! write. Fields are the canonical keys; synonyms are for people only.
 
-use crate::Understanding;
 use crate::node::Node;
 use crate::relation::{Beside, Placement, Region, Side, Support};
+
+/// How hard reading tries when words are vague or something is missing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Understanding {
+    /// Only what is said; the rest is reported as not understood.
+    #[default]
+    Strict,
+    /// Guesses what was meant ("a grid" is 5 by 5); each guess is reported.
+    BestEffort,
+}
+
+impl Understanding {
+    const WORDS: [(Understanding, &'static str); 2] = [
+        (Understanding::Strict, "strict"),
+        (Understanding::BestEffort, "best-effort"),
+    ];
+
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::WORDS
+            .iter()
+            .find(|(_, w)| *w == word)
+            .map(|(u, _)| *u)
+    }
+
+    pub fn label(self) -> &'static str {
+        Self::WORDS
+            .iter()
+            .find(|(u, _)| *u == self)
+            .map_or("", |(_, w)| w)
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct SceneFile {
     /// Prose describing the scene (`scene:`).
     pub scene: Option<String>,
     pub objects: Vec<Object>,
+    /// The floor, as a phrase ("wet gray concrete").
+    pub ground: Option<String>,
     pub camera: Option<Camera>,
     pub understanding: Option<Understanding>,
 }
@@ -51,6 +83,9 @@ impl SceneFile {
                 Node::List(self.objects.iter().map(Object::to_node).collect()),
             ));
         }
+        if let Some(ground) = &self.ground {
+            keys.push(("ground".into(), ground.as_str().into()));
+        }
         if let Some(camera) = &self.camera {
             keys.push(("camera".into(), camera.to_node()));
         }
@@ -88,8 +123,15 @@ pub enum At {
 pub struct Grid {
     pub rows: usize,
     pub columns: usize,
-    /// Meters between neighboring centers.
-    pub spacing: f64,
+    /// Meters between neighboring centers; typical when not given.
+    pub spacing: Option<f64>,
+}
+
+/// One grid cell that differs from the rest (`cells: { "3,3": { is: gold } }`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CellChange {
+    pub is: Option<String>,
+    pub scale: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,9 +142,14 @@ pub struct Object {
     pub at: Option<At>,
     pub placement: Placement,
     pub parts: Vec<Object>,
+    pub scale: Option<f64>,
     pub grid: Option<Grid>,
     /// What a grid is made of.
     pub of: Option<String>,
+    /// Colors a grid's members take in turn, like a checkerboard.
+    pub colors: Vec<String>,
+    /// Grid cells that differ, by (row, column) from 1.
+    pub cells: Vec<((usize, usize), CellChange)>,
 }
 
 impl Object {
@@ -132,6 +179,16 @@ impl Object {
             of: Some(of.into()),
             ..Object::default()
         }
+    }
+
+    pub fn point(mut self, x: f64, y: f64, z: f64) -> Object {
+        self.at = Some(At::Point(x, y, z));
+        self
+    }
+
+    pub fn scaled(mut self, factor: f64) -> Object {
+        self.scale = Some(factor);
+        self
     }
 
     pub fn across(mut self, meters: f64) -> Object {
@@ -192,17 +249,30 @@ impl Object {
             put("is", Node::Str(is.clone()));
         }
         if let Some(grid) = self.grid {
-            put(
-                "grid",
-                Node::map([
-                    ("rows", num(grid.rows as f64)),
-                    ("columns", num(grid.columns as f64)),
-                    ("spacing", num(grid.spacing)),
-                ]),
-            );
+            let mut layout = vec![
+                ("rows", num(grid.rows as f64)),
+                ("columns", num(grid.columns as f64)),
+            ];
+            layout.extend(grid.spacing.map(|s| ("spacing", num(s))));
+            put("grid", Node::map(layout));
         }
         if let Some(of) = &self.of {
             put("of", Node::Str(of.clone()));
+        }
+        if !self.colors.is_empty() {
+            put(
+                "color",
+                Node::List(self.colors.iter().map(|c| c.as_str().into()).collect()),
+            );
+        }
+        if !self.cells.is_empty() {
+            let cells = self.cells.iter().map(|((row, column), change)| {
+                let mut f = Vec::new();
+                f.extend(change.is.as_deref().map(|is| ("is", is.into())));
+                f.extend(change.scale.map(|s| ("scale", num(s))));
+                (format!("{row},{column}"), Node::map(f))
+            });
+            put("cells", Node::Map(cells.collect()));
         }
         match self.size {
             Some(Size::Across(m)) => put("size", num(m)),
@@ -213,6 +283,9 @@ impl Object {
             Some(At::Floor(x, z)) => put("at", Node::nums(&[x, z])),
             Some(At::Point(x, y, z)) => put("at", Node::nums(&[x, y, z])),
             None => {}
+        }
+        if let Some(s) = self.scale {
+            put("scale", num(s));
         }
         if let Some(on) = &self.placement.on {
             put("on", on.to_node());
@@ -230,18 +303,31 @@ impl Object {
     }
 }
 
-/// Where the camera stands and the point it looks at.
-#[derive(Clone, Copy, Debug)]
+/// What the camera looks at: a point, or a thing by name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Look {
+    Point([f64; 3]),
+    Thing(String),
+}
+
+/// Where the camera stands and what it looks at; either may be left to tracer.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Camera {
-    pub position: [f64; 3],
-    pub look_at: [f64; 3],
+    pub position: Option<[f64; 3]>,
+    pub look_at: Option<Look>,
 }
 
 impl Camera {
-    fn to_node(self) -> Node {
-        Node::map([
-            ("position", Node::nums(&self.position)),
-            ("look_at", Node::nums(&self.look_at)),
-        ])
+    pub fn to_node(&self) -> Node {
+        let mut keys = Vec::new();
+        keys.extend(self.position.map(|p| ("position", Node::nums(&p))));
+        keys.extend(self.look_at.as_ref().map(|l| {
+            let at = match l {
+                Look::Point(p) => Node::nums(p),
+                Look::Thing(name) => name.as_str().into(),
+            };
+            ("look_at", at)
+        }));
+        Node::map(keys)
     }
 }
