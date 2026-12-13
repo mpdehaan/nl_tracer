@@ -588,6 +588,28 @@ mod tests {
     }
 
     #[test]
+    fn a_thing_beside_one_on_a_block_rests_on_the_block_too() {
+        let (es, r) = load(SceneFile::new(vec![
+            Object::new("base", "box").sized(2.0, 0.5, 1.0).at(0.0, 0.0),
+            Object::new("yellow", "cube").across(0.4).on("base"),
+            Object::new("white", "cube")
+                .across(0.4)
+                .beside(Side::Behind, "yellow", None),
+        ]));
+        let white = center(&es, "white");
+        assert!(
+            near(white.y, 0.7),
+            "on the base's top, not the floor: {white:?}"
+        );
+        assert!(
+            r.entries
+                .iter()
+                .any(|e| e.kind == Kind::Invented && e.message.contains("rests on base")),
+            "{r}"
+        );
+    }
+
+    #[test]
     fn beside_a_grid_cell_means_clear_of_the_whole_grid() {
         let grid = Grid {
             rows: 3,

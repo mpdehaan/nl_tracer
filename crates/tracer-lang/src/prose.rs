@@ -657,7 +657,7 @@ impl Reader<'_> {
             && let Some(d) = self
                 .drafts
                 .iter()
-                .rposition(|d| d.noun == noun && (plural || !d.every))
+                .rposition(|d| d.noun == noun && (d.every == plural || plural && self.grid_said))
         {
             return Referent::Draft(d);
         }
@@ -1926,6 +1926,104 @@ mod tests {
         // Sentences naming nothing tracer knows are unread whole.
         assert_eq!(reading.unread.len(), 2, "{:?}", reading.unread);
         assert_eq!(reading.objects.len(), 1);
+    }
+
+    /// The value of one key of the object named `name`.
+    fn key<'a>(reading: &'a Keys, name: &str, key: &str) -> Option<&'a Node> {
+        reading
+            .objects
+            .iter()
+            .find(|(_, o)| o.get("name") == Some(&Node::Str(name.into())))
+            .and_then(|(_, o)| o.get(key))
+    }
+
+    #[test]
+    fn things_resting_on_other_things() {
+        for text in [
+            "A blue block. A yellow cube on top of the blue block.",
+            "A blue block. A yellow cube sits atop the block.",
+            "A blue block. A yellow cube rests on the block.",
+            "A blue block. On top of it is a yellow cube.",
+            "A blue block. A yellow cube on top.",
+        ] {
+            let (reading, r) = read_text(text);
+            assert_eq!(
+                key(&reading, "cube", "on"),
+                Some(&"block".into()),
+                "{text}\n{r}"
+            );
+        }
+        // Resting on the floor is where things rest anyway; its words describe it.
+        let (reading, r) = read_text("A red cube resting on a white floor.");
+        assert_eq!(key(&reading, "cube", "on"), None, "{r}");
+        assert_eq!(reading.ground, Some("white".into()), "{r}");
+    }
+
+    #[test]
+    fn that_in_a_relation_names_the_thing_before_it() {
+        let (reading, r) = read_text(
+            "A blue block. On top of the blue block is a yellow cube, and behind that there is a white cube.",
+        );
+        assert_eq!(
+            key(&reading, "cube 2", "behind"),
+            Some(&"cube".into()),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_piece_named_by_its_color_is_the_thing_of_that_color() {
+        let (reading, r) =
+            read_text("A red block and a blue cube. A yellow cube on top of the blue piece.");
+        assert_eq!(key(&reading, "cube 2", "on"), Some(&"cube".into()), "{r}");
+    }
+
+    #[test]
+    fn next_to_means_to_the_right() {
+        let (reading, r) = read_text("A red block. Next to that is a blue cube.");
+        assert_eq!(
+            key(&reading, "cube", "right_of"),
+            Some(&"block".into()),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_plural_with_no_number_describes_every_thing_of_its_kind() {
+        let (reading, r) = read_text("A red block. A blue cube. All blocks are glossy.");
+        assert_eq!(reading.objects.len(), 2, "no new things: {r}");
+        assert_eq!(
+            key(&reading, "block", "is"),
+            Some(&"red glossy block".into()),
+            "{r}"
+        );
+        assert_eq!(
+            key(&reading, "cube", "is"),
+            Some(&"blue glossy cube".into()),
+            "a cube is a block: {r}"
+        );
+        // Said of nothing described: reported, not drawn as a guessed grid.
+        let (reading, r) = read_loosely("Some wooden spheres.");
+        assert!(reading.objects.is_empty(), "{r}");
+        assert!(
+            r.entries.iter().any(|e| e.message.contains("how many")),
+            "{r}"
+        );
+    }
+
+    #[test]
+    fn a_count_with_no_grid_is_one_row() {
+        let (reading, r) = read_loosely("Three red cubes.");
+        let grid = key(&reading, "cube", "grid").expect("a row of cubes");
+        assert_eq!(grid.get("rows"), Some(&num(1.0)), "{r}");
+        assert_eq!(grid.get("columns"), Some(&num(3.0)), "{r}");
+    }
+
+    #[test]
+    fn a_noun_before_a_noun_says_what_kind() {
+        let (reading, r) = read_text("A red stair step.");
+        assert_eq!(reading.objects.len(), 1, "{r}");
+        assert_eq!(key(&reading, "step", "is"), Some(&"red step".into()), "{r}");
     }
 
     #[test]
