@@ -120,7 +120,7 @@ conversation; a small fix (lines inside existing functions only) skips 2 and 3.
 | 5 Check | the check passes; affected examples rendered and looked at |
 | 6 Commit | files named one by one; message says what the code does |
 | 7 Report | each item's state and how it was checked |
-| 8 Push | to `origin`; the user allows it |
+| 8 Push | to `origin`, only when the user asks |
 
 **Understand.** Shown one case, look for every other, fix the one shown, and
 ask before fixing the others.
@@ -228,7 +228,8 @@ after every edit.
 Before committing, once: `make -f Makefile.dev check` (format, clippy with
 warnings as errors, every test, a draft render of every example; none may
 fail to load). Name files one by one when committing (never `git add -A` or
-`git add .`). Push with `make -f Makefile.dev push`.
+`git add .`). Never push unless the user asks; then push with
+`make -f Makefile.dev push`.
 
 ```
 make                                   # the user's targets: render, draft, explain, wishlist
